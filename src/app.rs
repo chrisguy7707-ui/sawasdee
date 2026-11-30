@@ -680,6 +680,10 @@ impl App {
                     app.buy_state = 1;
                     app.buy_price = "₩9,900".to_string();
                 }
+                "confusables-list" => {
+                    app.tab = Tab::Words;
+                    app.words_mode = 2;
+                }
                 "words-star" | "phrasebook" => {
                     app.tab = Tab::Words;
                     for u in 0..4 {
@@ -752,6 +756,7 @@ impl App {
                         "prices" => Some(LessonKind::Prices),
                         "times" => Some(LessonKind::Times),
                         "dates" => Some(LessonKind::Dates),
+                        "confusables" => Some(LessonKind::Confusables),
                         "scene" => Some(LessonKind::Scene { n: 0 }),
                         "placement" => Some(LessonKind::Placement),
                         "practice" => Some(LessonKind::Practice),
@@ -1074,7 +1079,7 @@ impl App {
         }
         let t = today();
         let (xp, practice, review) = match run.kind {
-            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Prices | LessonKind::Times | LessonKind::Dates | LessonKind::Dialogue | LessonKind::Scene { .. } | LessonKind::Placement => (5 + run.first_right.min(5) as u32, true, false),
+            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Prices | LessonKind::Times | LessonKind::Dates | LessonKind::Confusables | LessonKind::Dialogue | LessonKind::Scene { .. } | LessonKind::Placement => (5 + run.first_right.min(5) as u32, true, false),
             LessonKind::Normal { lesson, .. } => {
                 let base = if lesson == LESSONS_PER_UNIT - 1 { 20 } else { 10 };
                 (base + if run.mistakes == 0 { 5 } else { 0 }, false, lesson == LESSONS_PER_UNIT - 1)
@@ -1196,7 +1201,7 @@ impl eframe::App for App {
             let (top, bottom) = crate::safe_insets();
             let band = if self.splash { Color32::from_rgb(38, 34, 112) } else { bg() };
             egui::Panel::top("ios_top").exact_size(top).show_separator_line(false).frame(egui::Frame::NONE.fill(band)).show(ui, |_| {});
-            egui::Panel::bottom("ios_bottom").exact_size(bottom).show_separator_line(false).frame(egui::Frame::NONE.fill(bg())).show(ui, |_| {});
+            egui::Panel::bottom("ios_bottom").exact_size(bottom).show_separator_line(false).frame(egui::Frame::NONE.fill(if self.splash { Color32::from_rgb(38, 34, 112) } else { bg() })).show(ui, |_| {});
         }
         // follow the phone's text size setting by enlarging the whole picture (capped, so layouts still fit)
         {
@@ -1416,11 +1421,12 @@ impl App {
         let rec: (LessonKind, &str, String) = if n_notes > 0 {
             (LessonKind::Mistakes, "오답 노트", format!("틀린 문제 {}개 다시 풀기", n_notes))
         } else {
-            let picks: [(LessonKind, &str, &str); 7] = [
+            let picks: [(LessonKind, &str, &str); 8] = [
                 (LessonKind::ToneEar, "성조 듣기 훈련", "비슷하게 들리는 단어를 성조로 구별해요"),
                 (LessonKind::Prices, "가격 듣기 훈련", "시장·택시에서 들리는 가격 알아듣기"),
                 (LessonKind::Times, "시간 듣기 훈련", "บ่ายสองโมง, สองทุ่ม… 태국식 시간 알아듣기"),
                 (LessonKind::Dates, "요일·날짜 듣기", "요일, 날짜, 전화번호 알아듣기"),
+                (LessonKind::Confusables, "헷갈리는 말", "หนาว와 เย็น처럼 비슷한 말 구별하기"),
                 (LessonKind::Dialogue, "대화 연습", "상대의 말에 알맞은 대답 고르기"),
                 (LessonKind::Letters, "자음 이름 읽기", "태국 글자와 친해지기"),
                 (LessonKind::Vowels, "모음 소리 맞추기", "모음이 내는 소리 익히기"),
@@ -1983,7 +1989,13 @@ impl App {
                     let node = Rect::from_center_size(c, vec2(78.0, 78.0));
                     if state == 2 && self.scroll_to_current {
                         self.scroll_to_current = false;
-                        ui.scroll_to_rect(node.expand(120.0), Some(Align::Center));
+                        if u == 0 {
+                            // the first unit sits right under the 오늘 할 일 card: show the top of the page
+                            ui.scroll_to_rect(Rect::from_min_size(ui.max_rect().min, vec2(1.0, 1.0)), Some(Align::Min));
+                        } else {
+                            // only as far as needed: a lesson already on screen stays put
+                            ui.scroll_to_rect(node.expand(60.0), None);
+                        }
                     }
                     let resp = ui.interact(node, ui.scope_id().with(("node", u, l)), Sense::click());
                     let p = ui.painter();
@@ -2816,17 +2828,17 @@ impl App {
                     ui.set_width(col_w);
                     let learned = self.p.words_learned();
                     let total: usize = UNITS.iter().map(|u| u.words.len()).sum();
-                    let sub = if self.words_mode == 0 {
-                        format!("배운 단어 {} / {}개 · 레슨을 끝내면 단어가 열려요", learned, total)
-                    } else {
-                        "상황별 문장을 눌러 들어 보세요. 아직 배우지 않은 단원도 볼 수 있어요".to_string()
+                    let sub = match self.words_mode {
+                        0 => format!("배운 단어 {} / {}개 · 레슨을 끝내면 단어가 열려요", learned, total),
+                        1 => "상황별 문장을 눌러 들어 보세요. 아직 배우지 않은 단원도 볼 수 있어요".to_string(),
+                        _ => "한국어로는 같아 보여도 태국어로는 다르게 쓰는 말이에요".to_string(),
                     };
                     Self::page_header(ui, "단어장", &sub);
                     // words / phrasebook switch
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        let bw = (col_w - 8.0) / 2.0;
-                        for (m, label) in [(0u8, "단어"), (1, "여행 회화")] {
+                        let bw = (col_w - 16.0) / 3.0;
+                        for (m, label) in [(0u8, "단어"), (1, "여행 회화"), (2, "헷갈리는 말")] {
                             let r = if self.words_mode == m { button3d(ui, label, vec2(bw, 48.0), PRIMARY, true) } else { outline_button(ui, label, vec2(bw, 48.0), fg()) };
                             if r.clicked() {
                                 self.words_mode = m;
@@ -2834,7 +2846,9 @@ impl App {
                         }
                     });
                     ui.add_space(14.0);
-                    if self.words_mode == 1 {
+                    if self.words_mode == 2 {
+                        self.confusables(ui, col_w, now);
+                    } else if self.words_mode == 1 {
                         self.phrasebook(ui, col_w, now);
                     } else {
                         self.word_list(ui, col_w, now);
@@ -3028,6 +3042,45 @@ impl App {
         paint_speaker(p, sp.center(), 22.0, PRIMARY);
         if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             self.audio.speak(wd.th, false);
+        }
+    }
+
+    /// Words Koreans mix up: when to use which, with an example, and a quiz.
+    fn confusables(&mut self, ui: &mut Ui, col_w: f32, now: f64) {
+        if button3d(ui, "퀴즈로 연습하기 (10문제)", vec2(col_w.min(360.0), 48.0), PRIMARY, true).clicked() {
+            self.start(LessonKind::Confusables, now);
+        }
+        ui.add_space(12.0);
+        for (title, words) in crate::data::CONFUSABLES {
+            ui.label(RichText::new(*title).font(bold(17.0)));
+            ui.add_space(2.0);
+            card_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                ui.set_width(col_w - 26.0);
+                for (k, (th, when, example)) in words.iter().enumerate() {
+                    if k > 0 {
+                        let (r, _) = ui.allocate_exact_size(vec2(col_w - 26.0, 9.0), Sense::hover());
+                        ui.painter().line_segment([Pos2::new(r.left(), r.center().y), Pos2::new(r.right(), r.center().y)], Stroke::new(1.0, border()));
+                    }
+                    let (pron, tone) = crate::lesson::token_info(th);
+                    ui.horizontal_top(|ui| {
+                        if speaker_button(ui, 40.0, PRIMARY).clicked() {
+                            self.audio.speak(th, false);
+                        }
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(col_w - 26.0 - 52.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(*th).font(bold(21.0)));
+                                ui.label(RichText::new(pron).font(font(14.0)).color(muted()));
+                                ui.label(RichText::new(crate::data::tone_marks(tone)).font(bold(14.0)).color(TONE));
+                            });
+                            ui.add(egui::Label::new(RichText::new(*when).font(font(15.0))).wrap());
+                            ui.add(egui::Label::new(RichText::new(*example).font(font(14.0)).color(muted())).wrap());
+                        });
+                    });
+                }
+            });
+            ui.add_space(14.0);
         }
     }
 
@@ -3636,6 +3689,7 @@ impl App {
                     LessonKind::Prices => ("가격".to_string(), PRIMARY),
                     LessonKind::Times => ("시간".to_string(), PRIMARY),
                     LessonKind::Dates => ("날짜".to_string(), PRIMARY),
+                    LessonKind::Confusables => ("헷갈림".to_string(), PRIMARY),
                     LessonKind::Dialogue | LessonKind::Scene { .. } => ("대화".to_string(), PRIMARY),
                     LessonKind::Placement => ("테스트".to_string(), PRIMARY),
                     _ => (format!("{}", run.missed.len()), if run.missed.is_empty() { muted() } else { RED }),

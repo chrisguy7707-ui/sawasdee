@@ -252,6 +252,8 @@ pub enum LessonKind {
     Times,
     /// Alphabet tab: hear a weekday, a date and a phone number and pick it.
     Dates,
+    /// Word list: words Koreans mix up (หนาว / เย็น …): pick the one that fits the situation.
+    Confusables,
     /// Placement test: four questions from each course level (기초, 초급, 중급), easiest first.
     Placement,
     /// A conversation scene (index into data::SCENES), played turn by turn.
@@ -1341,6 +1343,38 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::Confusables => {
+            use crate::data::CONFUSABLES;
+            let mut all: Vec<(usize, usize)> = CONFUSABLES.iter().enumerate().flat_map(|(g, (_, ws))| (0..ws.len()).map(move |w| (g, w))).collect();
+            rng.shuffle(&mut all);
+            for &(g, w) in all.iter().take(10) {
+                let (title, words) = CONFUSABLES[g];
+                let (th, when, example) = words[w];
+                // the group's words, plus one from another group when the group has only two
+                let mut opts: Vec<&str> = words.iter().map(|x| x.0).collect();
+                if opts.len() < 3 {
+                    let og = (g + 1 + rng.below(CONFUSABLES.len() - 1)) % CONFUSABLES.len();
+                    let other = CONFUSABLES[og].1;
+                    opts.push(other[rng.below(other.len())].0);
+                }
+                rng.shuffle(&mut opts);
+                let correct = opts.iter().position(|o| *o == th).unwrap_or(0);
+                let (_, pron, _) = spoken(&[th]);
+                out.push(Exercise {
+                    badge: "헷갈리는 말",
+                    title: format!("{} · 이럴 때 쓰는 말은?", title),
+                    prompt_thai: None,
+                    prompt_ko: Some(when.to_string()),
+                    speak: None,
+                    listen_only: false,
+                    body: Body::Choice { options: opts.iter().map(|o| { let (a, b, c) = spoken(&[o]); Card::thai(&a, &b, &c) }).collect(), correct },
+                    solution: format!("{} {} · {} · 예: {}", th, pron, when, example),
+                    solution_speak: Some(th.to_string()),
+                    words: vec![],
+                    sentence: None,
+                });
+            }
+        }
         LessonKind::Placement => {
             let levels = crate::data::LEVELS;
             for (b, lv) in levels.iter().enumerate() {
@@ -1649,6 +1683,13 @@ fn baht_ko(n: u32) -> String {
 
 /// Checks that every lesson can be answered. Used by `--selftest`.
 pub fn selftest(check_audio: bool) -> Result<String, String> {
+    for (title, words) in crate::data::CONFUSABLES {
+        for (th, _, _) in *words {
+            if token_info(th).0.is_empty() {
+                return Err(format!("confusable word {th} ({title}) is not a course word"));
+            }
+        }
+    }
     if crate::tips::TIPS.len() != UNITS.len() {
         return Err(format!("unit tips: {} for {} units", crate::tips::TIPS.len(), UNITS.len()));
     }
@@ -1692,7 +1733,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
-        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Times, LessonKind::Dates, LessonKind::Dialogue, LessonKind::Placement] {
+        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Times, LessonKind::Dates, LessonKind::Confusables, LessonKind::Dialogue, LessonKind::Placement] {
             for focus_set in [&[][..], &focus[..]] {
                 let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64], sentences: &[] });
                 if es.len() < 8 {
