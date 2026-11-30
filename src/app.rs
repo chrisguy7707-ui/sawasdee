@@ -383,6 +383,8 @@ pub struct App {
     /// Google Play build: the full unlock has been bought (asked from Play at every start)
     owned: bool,
     show_paywall: bool,
+    /// write the record to disk on the next frame (after a lesson), not only every 5 seconds
+    save_now: bool,
     paywall_demo: bool,
     buy_state: i32,
     buy_price: String,
@@ -490,6 +492,7 @@ impl App {
             confirm_exit: false,
             owned: false,
             show_paywall: false,
+            save_now: false,
             paywall_demo: false,
             buy_state: 0,
             buy_price: String::new(),
@@ -804,6 +807,7 @@ impl App {
     }
 
     fn finish(&mut self, run: Run, now: f64) {
+        self.save_now = true;
         let t = today();
         let (xp, practice, review) = match run.kind {
             LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::Dialogue => (5 + run.first_right.min(5) as u32, true, false),
@@ -857,8 +861,17 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // A phone may close the app right after a lesson: write the record at once instead of waiting
+        // for the next automatic save.
+        if self.save_now {
+            self.save_now = false;
+            if let Some(storage) = frame.storage_mut() {
+                self.save(storage);
+                storage.flush();
+            }
+        }
         let now = ctx.input(|i| i.time);
         // light / dark
         let want_dark = match self.p.theme {
@@ -1707,6 +1720,12 @@ impl App {
     }
 }
 
+/// Short phone screens (most phones held upright, e.g. 360x640 or 411x731 dp): lessons tighten their
+/// spacing so all four answers and the word tiles fit above the buttons without scrolling.
+fn compact(ctx: &egui::Context) -> bool {
+    ctx.content_rect().height() < 800.0
+}
+
 // ---------------------------------------------------------------- letters tab
 
 impl App {
@@ -2044,6 +2063,7 @@ impl App {
                         self.backup_input.clear();
                         self.sync_reminder();
                         self.toast("학습 기록을 불러왔어요", now);
+                        self.save_now = true;
                     }
                     if outline_button(ui, "취소", vec2(120.0, 44.0), fg()).clicked() {
                         self.backup_pending = None;
@@ -2444,16 +2464,15 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(vec2(col_w, 150.0), Sense::hover());
                     let p = ui.painter();
                     p.rect_filled(rect, CornerRadius::same(18), primary_soft());
-                    paint_mascot(p, Pos2::new(rect.left() + 90.0, rect.center().y - 4.0), 44.0, true);
-                    p.text(Pos2::new(rect.left() + 170.0, rect.center().y - 22.0), Align2::LEFT_CENTER, "나의 태국어", bold(28.0), ink(PRIMARY, 0.75));
+                    // a narrow phone gets a smaller elephant so the two lines of text fit beside it
+                    let narrow = col_w < 420.0;
+                    let (mx, ms, tx) = if narrow { (58.0, 32.0, 112.0) } else { (90.0, 44.0, 170.0) };
+                    paint_mascot(p, Pos2::new(rect.left() + mx, rect.center().y - 4.0), ms, true);
+                    p.text(Pos2::new(rect.left() + tx, rect.center().y - 20.0), Align2::LEFT_CENTER, "나의 태국어", bold(if narrow { 22.0 } else { 28.0 }), ink(PRIMARY, 0.75));
                     let lvl = 1 + self.p.xp_total / 100;
-                    p.text(
-                        Pos2::new(rect.left() + 170.0, rect.center().y + 14.0),
-                        Align2::LEFT_CENTER,
-                        format!("레벨 {} · 최고 연속 기록 {}일", lvl, self.p.best_streak),
-                        font(15.0),
-                        ink(PRIMARY, 0.7),
-                    );
+                    let line = format!("레벨 {} · 최고 연속 기록 {}일", lvl, self.p.best_streak);
+                    let g = p.layout(line, font(if narrow { 14.0 } else { 15.0 }), ink(PRIMARY, 0.7), rect.right() - rect.left() - tx - 14.0);
+                    p.galley(Pos2::new(rect.left() + tx, rect.center().y + 4.0), g, ink(PRIMARY, 0.7));
                     ui.add_space(18.0);
                     ui.label(RichText::new("통계").font(bold(20.0)));
                     let stats = [
@@ -2785,8 +2804,9 @@ impl App {
         let mut finished = false;
 
         // ---- header
+        let tight = compact(ui.ctx());
         egui::Panel::top("lesson_top")
-            .exact_size(84.0)
+            .exact_size(if tight { 60.0 } else { 84.0 })
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(surface()))
             .show(ui, |ui| {
@@ -2901,7 +2921,7 @@ impl App {
         };
         let narrow_fb = fb.is_some() && ui.available_width() < 700.0;
         egui::Panel::bottom("lesson_bottom")
-            .exact_size(if narrow_fb { 200.0 } else { 130.0 })
+            .exact_size(if narrow_fb { 200.0 } else if tight { 92.0 } else { 130.0 })
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(footer_fill))
             .show(ui, |ui| {
@@ -2917,7 +2937,7 @@ impl App {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
                     ui.horizontal_centered(|ui| match fb {
                         None if flash == Some(true) => {
-                            if outline_button(ui, "다시 듣기", vec2(btn_l, 52.0), BLUE).clicked() {
+                            if outline_button(ui, "다시 듣기", vec2(btn_l, 52.0), PRIMARY).clicked() {
                                 do_replay = true;
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -3029,7 +3049,7 @@ impl App {
         egui::CentralPanel::no_frame().frame(egui::Frame::NONE.fill(surface())).show(ui, |ui| {
             let full = ui.max_rect();
             let w = 640.0f32.min(full.width() - 60.0);
-            let area = Rect::from_min_max(Pos2::new(full.center().x - w / 2.0, full.top() + 24.0), Pos2::new(full.center().x + w / 2.0, full.bottom()));
+            let area = Rect::from_min_max(Pos2::new(full.center().x - w / 2.0, full.top() + if tight { 6.0 } else { 24.0 }), Pos2::new(full.center().x + w / 2.0, full.bottom()));
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     self.exercise_ui(ui, &mut run, now, digit, backspace);
@@ -3169,6 +3189,8 @@ impl App {
         let ex = run.ex().clone();
         let locked = run.feedback.is_some();
         let retry = run.queue[run.pos].1;
+        let tight = compact(ui.ctx());
+        let gap = if tight { 10.0 } else { 18.0 };
 
         // auto speak once
         if !run.st.spoke {
@@ -3187,9 +3209,9 @@ impl App {
             ui.painter().rect_filled(r, CornerRadius::same(8), lighten(c, 0.85));
             ui.painter().galley(r.center() - g.size() / 2.0, g, c);
         });
-        ui.add_space(6.0);
-        ui.label(RichText::new(&ex.title).font(bold(22.0)));
-        ui.add_space(16.0);
+        ui.add_space(if tight { 4.0 } else { 6.0 });
+        ui.label(RichText::new(&ex.title).font(bold(if tight { 20.0 } else { 22.0 })));
+        ui.add_space(if tight { 10.0 } else { 16.0 });
 
         // prompt
         if ex.listen_only {
@@ -3202,7 +3224,7 @@ impl App {
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
                     ui.add_space(20.0);
-                    let r = outline_button(ui, "천천히 듣기", vec2(140.0, 44.0), BLUE);
+                    let r = outline_button(ui, "천천히 듣기", vec2(140.0, 44.0), PRIMARY);
                     if r.clicked() {
                         if let Some(t) = &ex.speak {
                             self.audio.speak(t, true);
@@ -3236,7 +3258,7 @@ impl App {
                 let frame = egui::Frame::NONE
                     .stroke(Stroke::new(2.0, border()))
                     .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::symmetric(16, 12));
+                    .inner_margin(if tight { Margin::symmetric(14, 8) } else { Margin::symmetric(16, 12) });
                 let resp = frame.show(ui, |ui| {
                     let layout = if stacked { Layout::top_down(Align::Min) } else { Layout::left_to_right(Align::Min) };
                     ui.with_layout(layout, |ui| {
@@ -3248,12 +3270,18 @@ impl App {
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.add(egui::Label::new(RichText::new(&pr.th).font(bold(th_size)).color(fg())).wrap_mode(if text_size(ui, &pr.th, bold(th_size)).x <= budget { egui::TextWrapMode::Extend } else { egui::TextWrapMode::Wrap }));
-                            if !pr.pron.is_empty() {
-                                ui.label(RichText::new(&pr.pron).font(font(15.0)).color(muted()));
-                            }
-                            if !pr.tones.is_empty() {
-                                ui.label(RichText::new(format!("성조  {}", pr.tones)).font(bold(15.0)).color(TONE))
-                                    .on_hover_text("→ 평성   ↓ 저성   ↘ 하강   ↑ 고성   ↗ 상승");
+                            // pronunciation and tone arrows on one line (like the answer cards), so the bubble stays short
+                            if !pr.pron.is_empty() || !pr.tones.is_empty() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    if !pr.pron.is_empty() {
+                                        ui.label(RichText::new(&pr.pron).font(font(15.0)).color(muted()));
+                                    }
+                                    if !pr.tones.is_empty() {
+                                        ui.label(RichText::new(&pr.tones).font(bold(15.0)).color(TONE))
+                                            .on_hover_text("성조: → 평성   ↓ 저성   ↘ 하강   ↑ 고성   ↗ 상승");
+                                    }
+                                });
                             }
                         });
                     });
@@ -3268,7 +3296,7 @@ impl App {
                     p.line_segment([tip, Pos2::new(r.left(), r.center().y + 14.0)], Stroke::new(2.0, border()));
                 }
             });
-            ui.add_space(18.0);
+            ui.add_space(gap);
         } else if let Some(ko) = &ex.prompt_ko {
             let avail = ui.available_width();
             let with_mascot = avail >= 520.0;
@@ -3282,13 +3310,13 @@ impl App {
                 egui::Frame::NONE
                     .stroke(Stroke::new(2.0, border()))
                     .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::symmetric(18, 14))
+                    .inner_margin(if tight { Margin::symmetric(16, 10) } else { Margin::symmetric(18, 14) })
                     .show(ui, |ui| {
                         ui.set_max_width(text_w);
                         ui.add(egui::Label::new(RichText::new(ko).font(bold(20.0))).wrap());
                     });
             });
-            ui.add_space(18.0);
+            ui.add_space(gap);
         }
 
         match &ex.body {
@@ -3304,7 +3332,13 @@ impl App {
                     }
                 }
                 let two_cols = options.iter().all(|o| !o.thai || o.sub.is_empty()) && w > 500.0;
-                let card_h = if options.iter().any(|o| o.thai && !o.sub.is_empty()) { 76.0 } else { 62.0 };
+                let two_line = options.iter().any(|o| !o.sub.is_empty());
+                let card_h = match (options.iter().any(|o| o.thai && !o.sub.is_empty()), tight) {
+                    (true, false) => 76.0,
+                    (false, false) => 62.0,
+                    (true, true) => 66.0,
+                    (false, true) => if two_line { 60.0 } else { 54.0 },
+                };
                 let cols = if two_cols { 2 } else { 1 };
                 let cw = (w - 12.0 * (cols as f32 - 1.0)) / cols as f32;
                 for chunk in (0..options.len()).collect::<Vec<_>>().chunks(cols) {
@@ -3351,10 +3385,27 @@ impl App {
                     }
                 }
                 // answer area with lines
-                let line_h = if tiles.iter().any(|t| t.thai) { 76.0 } else { 60.0 };
-                let (area, _) = ui.allocate_exact_size(vec2(w, line_h * 2.0 + 10.0), Sense::hover());
+                let line_h = match (tiles.iter().any(|t| t.thai), tight) { (true, false) => 76.0, (false, false) => 60.0, (true, true) => 70.0, (false, true) => 56.0 };
+                // On a short screen use one answer line when the answer (and what is placed so far) fits on it.
+                let row_w = |idx: &mut dyn Iterator<Item = usize>| -> f32 { idx.map(|i| tile_size(ui, &tiles[i]).x + 8.0).sum() };
+                let answer_w = match &ex.body {
+                    Body::Tiles { accepted, .. } => accepted.first().map(|a| {
+                        let mut used: Vec<usize> = vec![];
+                        for part in a {
+                            if let Some(i) = (0..tiles.len()).find(|i| !used.contains(i) && &tiles[*i].main == part) {
+                                used.push(i);
+                            }
+                        }
+                        row_w(&mut used.into_iter())
+                    }),
+                    _ => None,
+                }
+                .unwrap_or(f32::MAX);
+                let placed_w = row_w(&mut run.st.placed.iter().copied());
+                let lines = if tight && answer_w.max(placed_w) <= w { 1 } else { 2 };
+                let (area, _) = ui.allocate_exact_size(vec2(w, line_h * lines as f32 + 10.0), Sense::hover());
                 let p = ui.painter();
-                for k in 1..=2 {
+                for k in 1..=lines {
                     let y = area.top() + line_h * k as f32 + 2.0;
                     p.line_segment([Pos2::new(area.left(), y), Pos2::new(area.right(), y)], Stroke::new(2.0, border()));
                 }
@@ -3379,7 +3430,7 @@ impl App {
                 if let Some(k) = remove {
                     run.st.placed.remove(k);
                 }
-                ui.add_space(28.0);
+                ui.add_space(if tight { 12.0 } else { 28.0 });
                 // tile bank
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 12.0);
@@ -3399,7 +3450,7 @@ impl App {
             }
             Body::Flash { th, pron, tones, ko, shadow } => {
                 let big = if *shadow { 30.0 } else { 46.0 };
-                let height = if *shadow { if notify::rec_supported() { 190.0 } else { 300.0 } } else { 280.0 };
+                let height = if *shadow { if notify::rec_supported() { 190.0 } else if tight { 240.0 } else { 300.0 } } else if tight { 240.0 } else { 280.0 };
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, height), if *shadow || locked { Sense::hover() } else { Sense::click() });
                 let back = run.st.flipped && !*shadow;
                 let p = ui.painter();
@@ -3433,7 +3484,7 @@ impl App {
                 let sp = Rect::from_center_size(Pos2::new(rect.center().x, rect.top() + if *shadow && notify::rec_supported() { 34.0 } else { 36.0 }), vec2(48.0, 52.0));
                 if !back {
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sp));
-                    if speaker_button(&mut child, 44.0, BLUE).clicked() {
+                    if speaker_button(&mut child, 44.0, PRIMARY).clicked() {
                         self.audio.speak(th, false);
                     }
                 }
@@ -3472,10 +3523,10 @@ impl App {
                                 }
                             }
                             RecUi::Have => {
-                                if outline_button(ui, "▶ 내 소리", vec2(110.0, 46.0), BLUE).clicked() {
+                                if outline_button(ui, "▶ 내 소리", vec2(110.0, 46.0), PRIMARY).clicked() {
                                     notify::rec_play();
                                 }
-                                if outline_button(ui, "▶ 원어민", vec2(110.0, 46.0), BLUE).clicked() {
+                                if outline_button(ui, "▶ 원어민", vec2(110.0, 46.0), PRIMARY).clicked() {
                                     self.audio.speak(th, false);
                                 }
                                 if outline_button(ui, "다시 녹음", vec2(110.0, 46.0), fg()).clicked() {
@@ -3625,7 +3676,7 @@ impl App {
                     } else {
                         "레슨 완료!"
                     };
-                    ui.label(RichText::new(title).font(bold(32.0)).color(GOLD));
+                    ui.label(RichText::new(title).font(bold(28.0)).color(fg()));
                     if let Some(u) = s.unit_finished {
                         ui.label(RichText::new(format!("“{}” 단원을 모두 끝냈어요", UNITS[u].title)).font(font(15.0)).color(muted()));
                     }
@@ -3642,12 +3693,12 @@ impl App {
                         ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
                         for (label, value, c) in boxes {
                             let (r, _) = ui.allocate_exact_size(vec2(bw, 100.0), Sense::hover());
+                            // quiet cards: the label in grey, the figure in the text colour (XP in the accent)
                             let p = ui.painter();
-                            p.rect_filled(r, CornerRadius::same(14), c);
-                            let inner = Rect::from_min_max(r.min + vec2(3.0, 32.0), r.max - vec2(3.0, 3.0));
-                            p.rect_filled(inner, CornerRadius::same(12), surface());
-                            p.text(Pos2::new(r.center().x, r.top() + 16.0), Align2::CENTER_CENTER, label, bold(14.0), WHITE);
-                            p.text(inner.center(), Align2::CENTER_CENTER, value, bold(28.0), ink(c, 0.85));
+                            p.rect_filled(r, CornerRadius::same(14), surface());
+                            p.rect_stroke(r, CornerRadius::same(14), Stroke::new(1.2, border()), StrokeKind::Inside);
+                            p.text(Pos2::new(r.center().x, r.top() + 26.0), Align2::CENTER_CENTER, label, font(14.0), muted());
+                            p.text(Pos2::new(r.center().x, r.top() + 62.0), Align2::CENTER_CENTER, value, bold(28.0), if c == GOLD { ink(PRIMARY, 0.8) } else { fg() });
                         }
                     });
                     ui.add_space(14.0);
@@ -3698,7 +3749,7 @@ impl App {
                         if outline_button(ui, &format!("틀린 문제 바로 다시 풀기 ({})", notebook_n.min(12)), vec2(sw.min(320.0), 48.0), RED).clicked() {
                             redo = true;
                         }
-                    } else if !s.practice && outline_button(ui, "연습 한 번 더", vec2(sw.min(320.0), 48.0), BLUE).clicked() {
+                    } else if !s.practice && outline_button(ui, "연습 한 번 더", vec2(sw.min(320.0), 48.0), PRIMARY).clicked() {
                         again = true;
                     }
                     ui.add_space(20.0);

@@ -234,9 +234,14 @@ pub fn choice_card(ui: &mut Ui, number: usize, card: &Card, size: Vec2, look: Lo
         let g = fit_text(p, &card.main, if compact { 15.0 } else { 18.0 }, 12.0, text_c, (face.right() - x - 12.0).max(40.0));
         p.galley(Pos2::new(x, face.center().y - g.size().y / 2.0), g, text_c);
     } else {
-        let g = fit_text(p, &card.main, 18.0, 13.0, text_c, (face.right() - x - 12.0).max(40.0));
-        p.galley(Pos2::new(x, face.center().y - 10.0 - g.size().y / 2.0 + 9.0), g, text_c);
-        p.text(Pos2::new(x, face.center().y + 14.0), Align2::LEFT_CENTER, &card.sub, font(14.0), muted());
+        // two lines (e.g. "↑ 고성" over "높은 소리로 살짝 올리며"): stacked so they never overlap
+        let g = fit_text(p, &card.main, 17.0, 13.0, text_c, (face.right() - x - 12.0).max(40.0));
+        let sub = p.layout(card.sub.clone(), font(12.0), muted(), (face.right() - x - 12.0).max(40.0));
+        let total = g.size().y + 2.0 + sub.size().y;
+        let top = face.center().y - total / 2.0;
+        let gh = g.size().y;
+        p.galley(Pos2::new(x, top), g, text_c);
+        p.galley(Pos2::new(x, top + gh + 2.0), sub, muted());
     }
     if interactive {
         resp.on_hover_cursor(CursorIcon::PointingHand)
