@@ -72,7 +72,21 @@ pub fn token_info(tok: &str) -> (&'static str, &'static str) {
 }
 
 pub fn sentence_tokens(s: &Sentence, female: bool) -> Vec<&'static str> {
-    s.th.iter().map(|t| adapt(t, female)).collect()
+    // A woman ends a question with คะ (high tone), a statement with ค่ะ (falling tone).
+    let question = s.ko.last().map(|k| k.ends_with('?')).unwrap_or(false);
+    let n = s.th.len();
+    s.th
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let t = adapt(t, female);
+            if female && question && i + 1 == n && t == "ค่ะ" {
+                "คะ"
+            } else {
+                t
+            }
+        })
+        .collect()
 }
 
 pub fn sentence_thai(s: &Sentence, female: bool) -> String {
@@ -288,7 +302,7 @@ fn tone_card(code: char) -> Card {
 fn thai_accepted(tokens: &[&'static str]) -> Vec<Vec<String>> {
     let base: Vec<String> = tokens.iter().map(|t| t.to_string()).collect();
     let mut out = vec![base.clone()];
-    let polite = |t: &str| t == "ครับ" || t == "ค่ะ";
+    let polite = |t: &str| t == "ครับ" || t == "ค่ะ" || t == "คะ";
     let pronoun = |t: &str| t == "ผม" || t == "ฉัน";
     let mut variants = Vec::new();
     if base.len() > 2 && base.last().map(|t| polite(t)).unwrap_or(false) {
@@ -438,7 +452,7 @@ fn make(rng: &mut Rng, kind: Kind, u: usize, word: usize, sent: usize, pool: &[(
         Kind::Fill => {
             let s = &unit.sentences[sent];
             let tokens = sentence_tokens(s, female);
-            let candidates: Vec<usize> = (0..tokens.len()).filter(|&i| tokens[i] != "ครับ" && tokens[i] != "ค่ะ").collect();
+            let candidates: Vec<usize> = (0..tokens.len()).filter(|&i| tokens[i] != "ครับ" && tokens[i] != "ค่ะ" && tokens[i] != "คะ").collect();
             let blank = candidates[rng.below(candidates.len())];
             let correct_tok = tokens[blank];
             let shown: Vec<String> = tokens.iter().enumerate().map(|(i, t)| if i == blank { "＿＿＿".to_string() } else { t.to_string() }).collect();
@@ -447,7 +461,7 @@ fn make(rng: &mut Rng, kind: Kind, u: usize, word: usize, sent: usize, pool: &[(
                 .words
                 .iter()
                 .map(|w| w.th)
-                .filter(|t| !tokens.contains(t) && !avoid.contains(t) && *t != "ครับ" && *t != "ค่ะ")
+                .filter(|t| !tokens.contains(t) && !avoid.contains(t) && *t != "ครับ" && *t != "ค่ะ" && *t != "คะ")
                 .collect();
             rng.shuffle(&mut pool_t);
             let mut opts: Vec<&'static str> = vec![correct_tok];
@@ -554,7 +568,7 @@ fn make(rng: &mut Rng, kind: Kind, u: usize, word: usize, sent: usize, pool: &[(
                 .words
                 .iter()
                 .map(|w| w.th)
-                .filter(|t| !tokens.contains(t) && !avoid.contains(t) && *t != "ครับ" && *t != "ค่ะ")
+                .filter(|t| !tokens.contains(t) && !avoid.contains(t) && *t != "ครับ" && *t != "ค่ะ" && *t != "คะ")
                 .collect();
             rng.shuffle(&mut pool_t);
             let extra = if tokens.len() <= 2 { 3 } else { 2 };

@@ -66,6 +66,7 @@ pub fn level_start(unit: usize) -> Option<(&'static str, &'static str)> {
 
 /// Words that appear only inside sentences: (Thai, Hangul pronunciation, tones).
 pub static EXTRA_TOKENS: &[(&str, &str, &str)] = &[
+    ("คะ", "카", "H"), // a woman's polite ending in questions
     ("ไหม", "마이", "R"),
     ("มินจุน", "민준", ""),
     ("ภาษาไทย", "파싸타이", "MRM"),
