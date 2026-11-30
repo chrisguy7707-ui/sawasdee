@@ -230,6 +230,9 @@ pub enum LessonKind {
     Signs,
     /// Alphabet tab: Thai digits.
     Digits,
+    /// Alphabet tab: tone ear training. Words that a Korean ear hears as the same (same Hangul spelling)
+    /// but that differ in tone, heard without the Thai text, plus naming the tone of a heard word.
+    ToneEar,
     /// Short conversation: pick the fitting reply.
     Dialogue,
 }
@@ -926,6 +929,77 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::ToneEar => {
+            // Groups of words with the same Hangul spelling but different tones (ข้าว 밥 / ขาว 흰색 …),
+            // one word per tone in each group.
+            let mut by_pron: std::collections::BTreeMap<&str, Vec<(usize, usize)>> = std::collections::BTreeMap::new();
+            for (u, unit) in UNITS.iter().enumerate() {
+                for (i, w) in unit.words.iter().enumerate() {
+                    let list = by_pron.entry(w.pron).or_default();
+                    if !list.iter().any(|&(a, b)| UNITS[a].words[b].tone == w.tone) {
+                        list.push((u, i));
+                    }
+                }
+            }
+            let mut groups: Vec<Vec<(usize, usize)>> = by_pron.into_values().filter(|g| g.len() >= 2).collect();
+            rng.shuffle(&mut groups);
+            let mut list: Vec<Exercise> = Vec::new();
+            for g in groups.iter().take(6) {
+                let mut opts = g.clone();
+                rng.shuffle(&mut opts);
+                opts.truncate(3);
+                let correct = rng.below(opts.len());
+                let (u, i) = opts[correct];
+                let w = &UNITS[u].words[i];
+                list.push(Exercise {
+                    badge: "성조 듣기",
+                    title: if ctx.tts { "들린 단어는 어느 쪽일까요?".into() } else { format!("“{}”은(는) 어느 쪽일까요?", w.ko) },
+                    prompt_thai: None,
+                    prompt_ko: None,
+                    speak: Some(w.th.into()),
+                    listen_only: ctx.tts,
+                    body: Body::Choice { options: opts.iter().map(|&(a, b)| Card::thai_word(a, b)).collect(), correct },
+                    solution: format!("{} {} {} = {}", w.th, w.pron, tone_marks(w.tone), w.ko),
+                    solution_speak: None,
+                    words: vec![],
+                    sentence: None,
+                });
+            }
+            // Name the tone of a one-syllable word heard without its spelling.
+            let mut singles: Vec<(usize, usize)> = UNITS
+                .iter()
+                .enumerate()
+                .flat_map(|(u, unit)| (0..unit.words.len()).map(move |i| (u, i)))
+                .filter(|&(u, i)| UNITS[u].words[i].tone.chars().count() == 1 && !UNITS[u].words[i].th.contains(' '))
+                .collect();
+            rng.shuffle(&mut singles);
+            for &(u, i) in singles.iter().take(10 - list.len()) {
+                let w = &UNITS[u].words[i];
+                let code = w.tone.chars().next().unwrap_or('M');
+                let mut codes: Vec<char> = TONES.iter().map(|t| t.code).filter(|c| *c != code).collect();
+                rng.shuffle(&mut codes);
+                codes.truncate(3);
+                codes.push(code);
+                rng.shuffle(&mut codes);
+                let correct = codes.iter().position(|c| *c == code).unwrap_or(0);
+                let t = tone_of(code).expect("tone");
+                list.push(Exercise {
+                    badge: "성조 듣기",
+                    title: if ctx.tts { "들린 소리는 어떤 성조일까요?".into() } else { "이 단어는 어떤 성조일까요?".into() },
+                    prompt_thai: if ctx.tts { None } else { Some(Prompt { th: w.th.into(), pron: w.pron.into(), tones: String::new() }) },
+                    prompt_ko: None,
+                    speak: Some(w.th.into()),
+                    listen_only: ctx.tts,
+                    body: Body::Choice { options: codes.into_iter().map(tone_card).collect(), correct },
+                    solution: format!("{} {} ({}) = {} {}", w.th, w.pron, w.ko, t.mark, t.name),
+                    solution_speak: None,
+                    words: vec![],
+                    sentence: None,
+                });
+            }
+            rng.shuffle(&mut list);
+            out.extend(list);
+        }
         LessonKind::Digits => {
             let n = crate::data::DIGITS.len();
             let mut idx: Vec<usize> = (0..n).collect();
@@ -1165,7 +1239,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
-        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::Dialogue] {
+        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Dialogue] {
             for focus_set in [&[][..], &focus[..]] {
                 let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64] });
                 if es.len() < 8 {

@@ -622,6 +622,7 @@ impl App {
                         "sentence" => Some(LessonKind::SentenceReading),
                         "signs" => Some(LessonKind::Signs),
                         "digits" => Some(LessonKind::Digits),
+                        "toneear" => Some(LessonKind::ToneEar),
                         "practice" => Some(LessonKind::Practice),
                         _ => None,
                     };
@@ -810,7 +811,7 @@ impl App {
         self.save_now = true;
         let t = today();
         let (xp, practice, review) = match run.kind {
-            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::Dialogue => (5 + run.first_right.min(5) as u32, true, false),
+            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Dialogue => (5 + run.first_right.min(5) as u32, true, false),
             LessonKind::Normal { lesson, .. } => {
                 let base = if lesson == LESSONS_PER_UNIT - 1 { 20 } else { 10 };
                 (base + if run.mistakes == 0 { 5 } else { 0 }, false, lesson == LESSONS_PER_UNIT - 1)
@@ -1145,7 +1146,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if self.p.words_learned() > 0 {
-                let label = if due > 0 { format!("약한 단어 복습 ({})", due) } else { "복습하기".to_string() };
+                let label = if due > 0 { format!("오늘의 복습 ({})", due) } else { "복습하기".to_string() };
                 if button3d(ui, &label, vec2(half, 46.0), BLUE, true).clicked() {
                     self.start(LessonKind::Practice, now);
                 }
@@ -1438,7 +1439,7 @@ impl App {
                 };
                 ui.label(RichText::new(msg).font(font(14.0)).color(muted()));
                 ui.add_space(4.0);
-                let label = if due > 0 { "약한 단어 복습하기" } else { "그래도 연습하기" };
+                let label = if due > 0 { "오늘의 복습 시작" } else { "그래도 연습하기" };
                 if button3d(ui, label, vec2(ui.available_width(), 44.0), BLUE, true).clicked() {
                     self.start(LessonKind::Practice, now);
                 }
@@ -1751,6 +1752,10 @@ impl App {
                     ui.add_space(6.0);
                     let now = ui.input(|i| i.time);
                     for (group, items) in [
+                        (
+                            "귀 훈련 · 비슷하게 들리는 단어를 성조로 구별해요",
+                            &[("성조 듣기 훈련", LessonKind::ToneEar)][..],
+                        ),
                         (
                             "글자와 소리",
                             &[
@@ -2842,6 +2847,7 @@ impl App {
                     LessonKind::Finals => ("받침".to_string(), PRIMARY),
                     LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs => ("읽기".to_string(), PRIMARY),
                     LessonKind::Digits => ("숫자".to_string(), PRIMARY),
+                    LessonKind::ToneEar => ("성조".to_string(), PRIMARY),
                     LessonKind::Dialogue => ("대화".to_string(), PRIMARY),
                     _ => (format!("{}", run.missed.len()), if run.missed.is_empty() { muted() } else { RED }),
                 };
