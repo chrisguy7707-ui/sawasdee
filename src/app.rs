@@ -383,6 +383,8 @@ pub struct App {
     /// Google Play build: the full unlock has been bought (asked from Play at every start)
     owned: bool,
     show_paywall: bool,
+    /// scroll the learning path so the current lesson is on screen (at start and after skipping ahead)
+    scroll_to_current: bool,
     /// write the record to disk on the next frame (after a lesson), not only every 5 seconds
     save_now: bool,
     paywall_demo: bool,
@@ -492,6 +494,7 @@ impl App {
             confirm_exit: false,
             owned: false,
             show_paywall: false,
+            scroll_to_current: true,
             save_now: false,
             paywall_demo: false,
             buy_state: 0,
@@ -507,6 +510,7 @@ impl App {
         app.splash = (app.shot.is_none() && open.is_none()) || open.as_deref() == Some("splash");
         // Screenshots show the app as set up, unless the welcome screen is asked for.
         app.demo = open.is_some();
+        app.scroll_to_current = !app.demo;
         if notify::paywall_enabled() && open.is_none() {
             notify::billing_init();
         }
@@ -1602,6 +1606,10 @@ impl App {
                         0
                     };
                     let node = Rect::from_center_size(c, vec2(78.0, 78.0));
+                    if state == 2 && self.scroll_to_current {
+                        self.scroll_to_current = false;
+                        ui.scroll_to_rect(node.expand(120.0), Some(Align::Center));
+                    }
                     let resp = ui.interact(node, ui.scope_id().with(("node", u, l)), Sense::click());
                     let p = ui.painter();
                     let r = 36.0;
@@ -2614,12 +2622,16 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         let bw = (col_w - 10.0) / 2.0;
-                        for (start, label) in [(6usize, "초급부터"), (12, "중급부터")] {
+                        for (start, label) in [(crate::data::LEVELS[1].0, "초급부터"), (crate::data::LEVELS[2].0, "중급부터")] {
                             let reached = self.p.done.iter().take(start).all(|d| *d as usize == LESSONS_PER_UNIT);
                             let r = if reached { outline_button(ui, &format!("{} (완료)", label), vec2(bw, 46.0), muted()) } else { outline_button(ui, label, vec2(bw, 46.0), fg()) };
                             if r.clicked() && !reached {
                                 self.p.skip_to(start);
-                                self.toast(&format!("{}로 이동했어요", label.trim_end_matches("부터")), now);
+                                self.save_now = true;
+                                // show where the learner landed: the path, scrolled to the new current lesson
+                                self.tab = Tab::Learn;
+                                self.scroll_to_current = true;
+                                self.toast(&format!("{} 과정(단원 {})부터 시작해요", label.trim_end_matches("부터"), start + 1), now);
                             }
                         }
                     });
@@ -2762,8 +2774,8 @@ impl App {
                     ui.add_space(4.0);
                     let lv = [
                         (0usize, "기초부터", "인사와 꼭 필요한 말", PRIMARY),
-                        (6, "초급부터", "생활 속 표현 (기초는 건너뛰기)", ORANGE),
-                        (12, "중급부터", "시제·이유·비교 (앞 단계는 건너뛰기)", Color32::from_rgb(140, 100, 230)),
+                        (crate::data::LEVELS[1].0, "초급부터", "생활 속 표현 (기초는 건너뛰기)", ORANGE),
+                        (crate::data::LEVELS[2].0, "중급부터", "시제·이유·비교 (앞 단계는 건너뛰기)", Color32::from_rgb(140, 100, 230)),
                     ];
                     for (start, title, desc, c) in lv {
                         if Self::choice_box(ui, vec2(w, 108.0), self.welcome_level == start, title, desc, "", c) {
