@@ -82,6 +82,9 @@ pub struct Progress {
     pub sstats: BTreeMap<String, WordStat>,
     /// Units whose tip card was already shown before the first lesson.
     pub tips_seen: Vec<usize>,
+    /// Day a course lesson was last finished, and day another practice (alphabet, tones, dialogue…) was.
+    pub lesson_day: i32,
+    pub extra_day: i32,
 }
 
 /// One entry of the mistake notebook: a word or a sentence answered wrongly.
@@ -136,6 +139,8 @@ impl Default for Progress {
             starred: Vec::new(),
             sstats: BTreeMap::new(),
             tips_seen: Vec::new(),
+            lesson_day: 0,
+            extra_day: 0,
         }
     }
 }
@@ -642,6 +647,7 @@ impl App {
                     app.p.xp_total = 180;
                     app.p.xp_by_day.insert(today(), 15);
                     app.p.lessons_done = 7;
+                    app.p.lesson_day = today();
                 }
                 // the purchase offer on the path (units 1-2 done), to check the Google Play build's screens
                 "paywall-demo" => {
@@ -958,6 +964,11 @@ impl App {
                 (base + if run.mistakes == 0 { 5 } else { 0 }, false, lesson == LESSONS_PER_UNIT - 1)
             }
         };
+        match run.kind {
+            LessonKind::Normal { .. } => self.p.lesson_day = t,
+            LessonKind::Practice => {}
+            _ => self.p.extra_day = t,
+        }
         let mut unit_finished = None;
         if let LessonKind::Normal { unit, lesson } = run.kind {
             if lesson == self.p.done[unit] as usize {
@@ -1266,40 +1277,114 @@ impl App {
     }
 
     /// Compact home cards for the phone layout: daily goal, review, mistake notebook.
+    /// "오늘 할 일": today's XP and up to three things to do, each ticked off when done.
     fn mobile_cards(&mut self, ui: &mut Ui, now: f64, w: f32) {
+        let t = today();
         let xp = self.p.xp_today();
         let goal = self.p.daily_goal;
+        let (due_w, due_s) = (self.p.due_count(), self.p.due_sentences().len());
+        let learned = self.p.words_learned() > 0;
+        let n_notes = self.p.notebook.len();
+        // one recommended practice, changing day by day (the mistake notebook first when it has entries)
+        let rec: (LessonKind, &str, String) = if n_notes > 0 {
+            (LessonKind::Mistakes, "오답 노트", format!("틀린 문제 {}개 다시 풀기", n_notes))
+        } else {
+            let picks: [(LessonKind, &str, &str); 4] = [
+                (LessonKind::ToneEar, "성조 듣기 훈련", "비슷하게 들리는 단어를 성조로 구별해요"),
+                (LessonKind::Dialogue, "대화 연습", "상대의 말에 알맞은 대답 고르기"),
+                (LessonKind::Letters, "자음 이름 읽기", "태국 글자와 친해지기"),
+                (LessonKind::Vowels, "모음 소리 맞추기", "모음이 내는 소리 익히기"),
+            ];
+            let usable: Vec<&(LessonKind, &str, &str)> = picks.iter().filter(|p| learned || p.0 != LessonKind::Dialogue).collect();
+            let p = usable[(t.rem_euclid(usable.len() as i32)) as usize];
+            (p.0, p.1, p.2.to_string())
+        };
+        let mut action: Option<u8> = None;
         card_frame().inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
             ui.set_width(w - 32.0);
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
-                paint_bolt(ui.painter(), r.center(), 30.0, GOLD);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(format!("오늘의 목표 · XP {} / {}", xp.min(goal), goal)).font(bold(15.0)));
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
-                    progress_bar(ui.painter(), r, xp as f32 / goal as f32, GOLD);
+                let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                paint_bolt(ui.painter(), r.center(), 24.0, GOLD);
+                ui.label(RichText::new("오늘 할 일").font(bold(17.0)));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("XP {} / {}", xp.min(goal), goal)).font(font(14.0)).color(muted()));
                 });
             });
-        });
-        ui.add_space(8.0);
-        let due = self.p.due_count() + self.p.due_sentences().len();
-        let n = self.p.notebook.len();
-        let half = (w - 8.0) / 2.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if self.p.words_learned() > 0 {
-                let label = if due > 0 { format!("오늘의 복습 ({})", due) } else { "복습하기".to_string() };
-                if button3d(ui, &label, vec2(half, 46.0), BLUE, true).clicked() {
-                    self.start(LessonKind::Practice, now);
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+            progress_bar(ui.painter(), r, xp as f32 / goal as f32, GOLD);
+            ui.add_space(6.0);
+            let lesson_sub = match self.p.current() {
+                Some((u, l)) => format!("단원 {} · {} · 레슨 {}", u + 1, UNITS[u].title, l + 1),
+                None => "모든 단원을 끝냈어요".to_string(),
+            };
+            if Self::todo_row(ui, self.p.lesson_day == t, "레슨 하나 하기", &lesson_sub, true) {
+                action = Some(0);
+            }
+            if learned {
+                let sub = match (due_w, due_s) {
+                    (0, 0) => "오늘 복습을 다 끝냈어요".to_string(),
+                    (a, 0) => format!("다시 볼 때가 된 단어 {}개", a),
+                    (a, b) => format!("단어 {}개 · 문장 {}개", a, b),
+                };
+                if Self::todo_row(ui, due_w + due_s == 0, "오늘의 복습", &sub, true) {
+                    action = Some(1);
                 }
             }
-            if n > 0 {
-                if button3d(ui, &format!("오답 노트 ({})", n), vec2(half, 46.0), RED, true).clicked() {
-                    self.start(LessonKind::Mistakes, now);
-                }
+            let rec_done = rec.0 != LessonKind::Mistakes && self.p.extra_day == t;
+            if Self::todo_row(ui, rec_done, rec.1, &rec.2, false) {
+                action = Some(2);
             }
         });
+        match action {
+            Some(0) => {
+                if let Some((u, l)) = self.p.current() {
+                    if self.paywall_locks(u) {
+                        self.show_paywall = true;
+                    } else {
+                        self.try_start(u, l, now);
+                    }
+                }
+            }
+            Some(1) => self.start(LessonKind::Practice, now),
+            Some(2) => self.start(rec.0, now),
+            _ => {}
+        }
         ui.add_space(4.0);
+    }
+
+    /// One row of "오늘 할 일": a tick circle, a title, a short line, and a chevron. Returns true when tapped.
+    fn todo_row(ui: &mut Ui, done: bool, title: &str, sub: &str, line_above: bool) -> bool {
+        let w = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 56.0), Sense::click());
+        let p = ui.painter();
+        if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::same(10), hover());
+        }
+        let _ = line_above;
+        p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, border()));
+        let c = Pos2::new(rect.left() + 14.0, rect.center().y);
+        if done {
+            p.circle_filled(c, 11.0, GREEN);
+            paint_check(p, c, 12.0, WHITE, 3.0);
+        } else {
+            p.circle_stroke(c, 10.0, Stroke::new(2.0, border()));
+        }
+        let x = rect.left() + 36.0;
+        p.text(Pos2::new(x, rect.center().y - 10.0), Align2::LEFT_CENTER, title, bold(15.0), if done { muted() } else { fg() });
+        let g = p.layout_no_wrap(sub.to_string(), font(13.0), muted());
+        let max_w = rect.right() - 28.0 - x;
+        if g.size().x <= max_w {
+            p.galley(Pos2::new(x, rect.center().y + 3.0), g, muted());
+        } else {
+            let g = p.layout(sub.to_string(), font(12.0), muted(), max_w);
+            p.galley(Pos2::new(x, rect.center().y + 2.0), g, muted());
+        }
+        // chevron
+        let cx = rect.right() - 12.0;
+        let cy = rect.center().y;
+        p.line_segment([Pos2::new(cx - 4.0, cy - 6.0), Pos2::new(cx + 2.0, cy)], Stroke::new(2.0, faint()));
+        p.line_segment([Pos2::new(cx + 2.0, cy), Pos2::new(cx - 4.0, cy + 6.0)], Stroke::new(2.0, faint()));
+        resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
     }
 
     /// The cover screen.

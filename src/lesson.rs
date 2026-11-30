@@ -999,7 +999,7 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 .filter(|&(u, i)| UNITS[u].words[i].tone.chars().count() == 1 && !UNITS[u].words[i].th.contains(' '))
                 .collect();
             rng.shuffle(&mut singles);
-            for &(u, i) in singles.iter().take(10 - list.len()) {
+            for &(u, i) in singles.iter().take(8 - list.len()) {
                 let w = &UNITS[u].words[i];
                 let code = w.tone.chars().next().unwrap_or('M');
                 let mut codes: Vec<char> = TONES.iter().map(|t| t.code).filter(|c| *c != code).collect();
@@ -1025,6 +1025,26 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
             }
             rng.shuffle(&mut list);
             out.extend(list);
+            // Finish by saying two of the look-alike words yourself: with recording, the pitch
+            // curve shows whether the voice goes up, down or stays level like the native speaker's.
+            for g in groups.iter().take(2) {
+                let (u, i) = g[rng.below(g.len())];
+                let w = &UNITS[u].words[i];
+                let names: Vec<&str> = w.tone.chars().filter_map(tone_of).map(|t| t.name).collect();
+                out.push(Exercise {
+                    badge: "성조 따라 말하기",
+                    title: "성조를 살려 따라 말해 보세요".into(),
+                    prompt_thai: None,
+                    prompt_ko: None,
+                    speak: Some(w.th.into()),
+                    listen_only: false,
+                    body: Body::Flash { th: w.th.into(), pron: w.pron.into(), tones: tone_marks(w.tone), ko: format!("{} · {}", w.ko, names.join(" ")), shadow: true },
+                    solution: format!("{} {} {} = {}", w.th, w.pron, tone_marks(w.tone), w.ko),
+                    solution_speak: None,
+                    words: vec![],
+                    sentence: None,
+                });
+            }
         }
         LessonKind::Digits => {
             let n = crate::data::DIGITS.len();
