@@ -248,6 +248,8 @@ pub enum LessonKind {
     Digits,
     /// Alphabet tab: hear a price and pick the amount (and the other way round).
     Prices,
+    /// Alphabet tab: hear a time of day (the Thai six-part day) and pick it.
+    Times,
     /// Placement test: four questions from each course level (기초, 초급, 중급), easiest first.
     Placement,
     /// A conversation scene (index into data::SCENES), played turn by turn.
@@ -1212,6 +1214,63 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::Times => {
+            let times = crate::data::TIMES;
+            let say = |i: usize| -> (String, String, String) {
+                let toks = times[i].0;
+                let th: String = toks.concat();
+                let pron: Vec<&str> = toks.iter().map(|t| token_info(t).0).collect();
+                let tones: Vec<String> = toks.iter().map(|t| tone_marks(token_info(t).1)).collect();
+                (th, pron.join(" "), tones.join(" "))
+            };
+            let mut order: Vec<usize> = (0..times.len()).collect();
+            rng.shuffle(&mut order);
+            for (k, &i) in order.iter().take(10).enumerate() {
+                // wrong choices that share words with the answer (บ่ายสองโมง / สองทุ่ม / บ่ายสามโมง)
+                let mut others: Vec<(usize, usize)> = (0..times.len())
+                    .filter(|&j| j != i)
+                    .map(|j| (times[j].0.iter().filter(|t| times[i].0.contains(t)).count(), j))
+                    .collect();
+                rng.shuffle(&mut others);
+                others.sort_by(|a, b| b.0.cmp(&a.0));
+                let mut opts: Vec<usize> = vec![i];
+                opts.extend(others.iter().take(3).map(|o| o.1));
+                rng.shuffle(&mut opts);
+                let correct = opts.iter().position(|&j| j == i).unwrap_or(0);
+                let (th, pron, tones) = say(i);
+                let (_, ko, note) = times[i];
+                let reverse = k >= 8;
+                out.push(if reverse {
+                    Exercise {
+                        badge: "시간 듣기",
+                        title: "태국어로 어떻게 말할까요?".into(),
+                        prompt_thai: None,
+                        prompt_ko: Some(ko.to_string()),
+                        speak: None,
+                        listen_only: false,
+                        body: Body::Choice { options: opts.iter().map(|&j| { let (a, b, c) = say(j); Card::thai(&a, &b, &c) }).collect(), correct },
+                        solution: format!("{} = {} ({}) · {}", ko, th, pron, note),
+                        solution_speak: Some(th.clone()),
+                        words: vec![],
+                        sentence: None,
+                    }
+                } else {
+                    Exercise {
+                        badge: "시간 듣기",
+                        title: if ctx.tts { "몇 시라고 했을까요?".into() } else { "몇 시일까요?".into() },
+                        prompt_thai: if ctx.tts { None } else { Some(Prompt { th: th.clone(), pron: pron.clone(), tones: tones.clone() }) },
+                        prompt_ko: None,
+                        speak: Some(th.clone()),
+                        listen_only: ctx.tts,
+                        body: Body::Choice { options: opts.iter().map(|&j| Card::ko(times[j].1)).collect(), correct },
+                        solution: format!("{} {} = {} · {}", th, pron, ko, note),
+                        solution_speak: None,
+                        words: vec![],
+                        sentence: None,
+                    }
+                });
+            }
+        }
         LessonKind::Placement => {
             let levels = crate::data::LEVELS;
             for (b, lv) in levels.iter().enumerate() {
@@ -1517,7 +1576,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
-        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Dialogue, LessonKind::Placement] {
+        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Times, LessonKind::Dialogue, LessonKind::Placement] {
             for focus_set in [&[][..], &focus[..]] {
                 let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64], sentences: &[] });
                 if es.len() < 8 {
@@ -1646,6 +1705,9 @@ pub fn all_speech() -> Vec<String> {
     }
     for &n in crate::data::PRICES {
         add(thai_price(n).0);
+    }
+    for (toks, _, _) in crate::data::TIMES {
+        add(toks.concat());
     }
     for c in crate::data::all_consonants() {
         add(c.name.to_string());
