@@ -250,6 +250,8 @@ pub enum LessonKind {
     Prices,
     /// Alphabet tab: hear a time of day (the Thai six-part day) and pick it.
     Times,
+    /// Alphabet tab: hear a weekday, a date and a phone number and pick it.
+    Dates,
     /// Placement test: four questions from each course level (기초, 초급, 중급), easiest first.
     Placement,
     /// A conversation scene (index into data::SCENES), played turn by turn.
@@ -1271,6 +1273,74 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::Dates => {
+            use crate::data::{MONTH_DAYS, PHONES, WEEKDAYS};
+            // (spoken, its Korean, Korean wrong choices, note)
+            let mut qs: Vec<((String, String, String), String, Vec<String>, &str)> = Vec::new();
+            let mut wd: Vec<usize> = (0..WEEKDAYS.len()).collect();
+            rng.shuffle(&mut wd);
+            for &i in wd.iter().take(4) {
+                let mut others: Vec<String> = (0..WEEKDAYS.len()).filter(|&j| j != i).map(|j| WEEKDAYS[j].1.to_string()).collect();
+                rng.shuffle(&mut others);
+                qs.push((thai_weekday(i), WEEKDAYS[i].1.to_string(), others, "요일은 วัน + 요일 이름"));
+            }
+            let mut days: Vec<u32> = MONTH_DAYS.to_vec();
+            rng.shuffle(&mut days);
+            for &d in days.iter().take(3) {
+                // nearby dates are the ones to tell apart (12 / 20 / 21)
+                let mut others: Vec<u32> = MONTH_DAYS.iter().copied().filter(|&x| x != d).collect();
+                others.sort_by_key(|&x| (x as i32 - d as i32).abs().min(((x % 10) as i32 - (d % 10) as i32).abs() * 3 + 1));
+                others.truncate(5);
+                rng.shuffle(&mut others);
+                qs.push((thai_month_day(d), format!("{}일", d), others.into_iter().map(|x| format!("{}일", x)).collect(), "날짜는 วันที่ + 숫자"));
+            }
+            let mut ph: Vec<&str> = PHONES.to_vec();
+            rng.shuffle(&mut ph);
+            for &num in ph.iter().take(3) {
+                // wrong choices: the same number with one or two digits changed
+                let mut others = Vec::new();
+                for k in 0..3 {
+                    let mut b: Vec<u8> = num.bytes().collect();
+                    let pos = 3 + rng.below(7);
+                    b[pos] = b'0' + ((b[pos] - b'0' + 1 + rng.below(8) as u8) % 10);
+                    if k == 2 {
+                        let p2 = 3 + rng.below(7);
+                        b.swap(p2, if p2 == 9 { 8 } else { p2 + 1 });
+                    }
+                    let s = String::from_utf8(b).unwrap_or_default();
+                    if s != num && !others.contains(&phone_ko(&s)) {
+                        others.push(phone_ko(&s));
+                    }
+                }
+                qs.push((thai_phone(num), phone_ko(num), others, "전화번호는 숫자를 하나씩 읽어요"));
+            }
+            for ((th, pron, tones), ko, others, note) in qs {
+                let mut opts: Vec<String> = vec![ko.clone()];
+                for o in others {
+                    if !opts.contains(&o) {
+                        opts.push(o);
+                    }
+                    if opts.len() == 4 {
+                        break;
+                    }
+                }
+                rng.shuffle(&mut opts);
+                let correct = opts.iter().position(|o| o == &ko).unwrap_or(0);
+                out.push(Exercise {
+                    badge: "요일·날짜 듣기",
+                    title: if ctx.tts { "뭐라고 했을까요?".into() } else { "무슨 뜻일까요?".into() },
+                    prompt_thai: if ctx.tts { None } else { Some(Prompt { th: th.clone(), pron: pron.clone(), tones }) },
+                    prompt_ko: None,
+                    speak: Some(th.clone()),
+                    listen_only: ctx.tts,
+                    body: Body::Choice { options: opts.iter().map(|o| Card::ko(o)).collect(), correct },
+                    solution: format!("{} {} = {} · {}", th, pron, ko, note),
+                    solution_speak: None,
+                    words: vec![],
+                    sentence: None,
+                });
+            }
+        }
         LessonKind::Placement => {
             let levels = crate::data::LEVELS;
             for (b, lv) in levels.iter().enumerate() {
@@ -1484,7 +1554,23 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
 /// Up to 99,999. A leading หนึ่ง before ร้อย/พัน/หมื่น is left out (ร้อยห้าสิบ), a final 1 after
 /// tens is เอ็ด (สิบเอ็ด), 2 tens is ยี่สิบ.
 pub fn thai_price(n: u32) -> (String, String, String) {
-    const DIGIT: [&str; 10] = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
+    let mut parts = number_words(n);
+    parts.push("บาท");
+    spoken(&parts)
+}
+
+const DIGIT: [&str; 10] = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
+
+/// (Thai, Hangul pronunciation, tone arrows) of a phrase made of known words.
+fn spoken(parts: &[&str]) -> (String, String, String) {
+    let th: String = parts.concat();
+    let pron: Vec<&str> = parts.iter().map(|p| token_info(p).0).collect();
+    let tones: String = parts.iter().map(|p| tone_marks(token_info(p).1)).collect::<Vec<_>>().join(" ");
+    (th, pron.join(" "), tones)
+}
+
+/// The words of a number up to 99,999 (see thai_price).
+fn number_words(n: u32) -> Vec<&'static str> {
     let mut parts: Vec<&'static str> = Vec::new();
     let places = [(10_000, "หมื่น"), (1000, "พัน"), (100, "ร้อย")];
     let mut rest = n;
@@ -1511,11 +1597,41 @@ pub fn thai_price(n: u32) -> (String, String, String) {
     } else if ones > 0 || n == 0 {
         parts.push(DIGIT[ones]);
     }
-    parts.push("บาท");
-    let th: String = parts.concat();
-    let pron: Vec<&str> = parts.iter().map(|p| token_info(p).0).collect();
-    let tones: String = parts.iter().map(|p| tone_marks(token_info(p).1)).collect::<Vec<_>>().join(" ");
-    (th, pron.join(" "), tones)
+    parts
+}
+
+/// A weekday: วัน + day name, e.g. วันจันทร์.
+pub fn thai_weekday(i: usize) -> (String, String, String) {
+    spoken(&["วัน", crate::data::WEEKDAYS[i].0])
+}
+
+/// A day of the month: วันที่ + number, e.g. วันที่สิบห้า (the 15th).
+pub fn thai_month_day(d: u32) -> (String, String, String) {
+    let mut parts = vec!["วัน", "ที่"];
+    parts.extend(number_words(d));
+    spoken(&parts)
+}
+
+/// A phone number read digit by digit in three groups (081 234 5678); the Thai text keeps the
+/// spaces so the voice pauses between groups.
+pub fn thai_phone(num: &str) -> (String, String, String) {
+    let groups = [&num[..3], &num[3..6], &num[6..]];
+    let mut th = Vec::new();
+    let mut pron = Vec::new();
+    let mut tones = Vec::new();
+    for g in groups {
+        let parts: Vec<&str> = g.bytes().map(|b| DIGIT[(b - b'0') as usize]).collect();
+        let (t, p, n) = spoken(&parts);
+        th.push(t);
+        pron.push(p);
+        tones.push(n);
+    }
+    (th.join(" "), pron.join(" · "), tones.join("  "))
+}
+
+/// "081-234-5678"
+fn phone_ko(num: &str) -> String {
+    format!("{}-{}-{}", &num[..3], &num[3..6], &num[6..])
 }
 
 /// "1,500바트"
@@ -1576,7 +1692,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
-        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Times, LessonKind::Dialogue, LessonKind::Placement] {
+        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Times, LessonKind::Dates, LessonKind::Dialogue, LessonKind::Placement] {
             for focus_set in [&[][..], &focus[..]] {
                 let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64], sentences: &[] });
                 if es.len() < 8 {
@@ -1708,6 +1824,15 @@ pub fn all_speech() -> Vec<String> {
     }
     for (toks, _, _) in crate::data::TIMES {
         add(toks.concat());
+    }
+    for i in 0..crate::data::WEEKDAYS.len() {
+        add(thai_weekday(i).0);
+    }
+    for &d in crate::data::MONTH_DAYS {
+        add(thai_month_day(d).0);
+    }
+    for num in crate::data::PHONES {
+        add(thai_phone(num).0);
     }
     for c in crate::data::all_consonants() {
         add(c.name.to_string());

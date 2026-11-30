@@ -66,6 +66,14 @@ pub fn level_start(unit: usize) -> Option<(&'static str, &'static str)> {
 
 /// Words that appear only inside sentences: (Thai, Hangul pronunciation, tones).
 pub static EXTRA_TOKENS: &[(&str, &str, &str)] = &[
+    ("วัน", "완", "M"),        // day (วันจันทร์ Monday, วันที่ 5 the 5th)
+    ("จันทร์", "짠", "M"),
+    ("อังคาร", "앙칸", "MM"),
+    ("พุธ", "풋", "H"),
+    ("พฤหัส", "파르핫", "HHL"),
+    ("ศุกร์", "쑥", "L"),
+    ("เสาร์", "싸오", "R"),
+    ("อาทิตย์", "아팃", "MH"),
     ("ตี", "띠", "M"),     // ตีหนึ่ง: 1 at night (time)
     ("โมง", "몽", "M"),    // o'clock (daytime)
     ("เที่ยง", "티양", "F"), // noon
@@ -1825,4 +1833,21 @@ pub static TIMES: &[(&[&str], &str, &str)] = &[
     (&["หนึ่ง", "ทุ่ม", "ครึ่ง"], "밤 7시 30분", "ครึ่ง(반)을 붙이면 30분"),
     (&["เที่ยง", "คืน"], "밤 12시 (자정)", "เที่ยงคืน = 자정"),
 ];
+
+/// Days of the week for the date listening drill: the day word (after วัน) and its Korean name.
+pub static WEEKDAYS: &[(&str, &str)] = &[
+    ("จันทร์", "월요일"),
+    ("อังคาร", "화요일"),
+    ("พุธ", "수요일"),
+    ("พฤหัส", "목요일"),
+    ("ศุกร์", "금요일"),
+    ("เสาร์", "토요일"),
+    ("อาทิตย์", "일요일"),
+];
+
+/// Days of the month for the date drill (spoken วันที่ + number).
+pub static MONTH_DAYS: &[u32] = &[1, 2, 3, 5, 10, 11, 12, 15, 20, 21, 25, 30, 31];
+
+/// Phone numbers for the drill, read digit by digit in three groups (made-up numbers).
+pub static PHONES: &[&str] = &["0812345678", "0896541230", "0923457816", "0657813492", "0864205179", "0938172650"];
 
