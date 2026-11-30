@@ -200,6 +200,8 @@ enum Kind {
     Fill,
     /// Build a word letter by letter.
     Spell,
+    /// Hear a sentence (no text) and build it from Thai tiles.
+    Dictation,
 }
 
 /// Which lesson to build.
@@ -336,6 +338,9 @@ fn make(rng: &mut Rng, kind: Kind, u: usize, word: usize, sent: usize, pool: &[(
         }
     }
     if kind == Kind::Fill && unit.sentences[sent].th.len() < 3 {
+        kind = Kind::Build;
+    }
+    if kind == Kind::Dictation && !ctx.tts {
         kind = Kind::Build;
     }
     match kind {
@@ -537,7 +542,8 @@ fn make(rng: &mut Rng, kind: Kind, u: usize, word: usize, sent: usize, pool: &[(
                 sentence: None,
             }
         }
-        Kind::Build => {
+        Kind::Build | Kind::Dictation => {
+            let dictation = kind == Kind::Dictation;
             let s = &unit.sentences[sent];
             let tokens = sentence_tokens(s, female);
             let avoid = other_form(female);
@@ -556,14 +562,18 @@ fn make(rng: &mut Rng, kind: Kind, u: usize, word: usize, sent: usize, pool: &[(
             }
             rng.shuffle(&mut tiles);
             Exercise {
-                badge: "문장 만들기",
-                title: "태국어로 옮겨 보세요".into(),
+                badge: if dictation { "받아쓰기" } else { "문장 만들기" },
+                title: if dictation { "들은 문장을 태국어로 만들어 보세요".into() } else { "태국어로 옮겨 보세요".into() },
                 prompt_thai: None,
-                prompt_ko: Some(s.korean()),
-                speak: None,
-                listen_only: false,
+                prompt_ko: if dictation { None } else { Some(s.korean()) },
+                speak: if dictation { Some(sentence_thai(s, female)) } else { None },
+                listen_only: dictation,
                 body: Body::Tiles { tiles, accepted: thai_accepted(&tokens), joiner: "" },
-                solution: format!("{} ({})", sentence_thai(s, female), sentence_pron(s, female)),
+                solution: if dictation {
+                    format!("{} ({}) = {}", sentence_thai(s, female), sentence_pron(s, female), s.korean())
+                } else {
+                    format!("{} ({})", sentence_thai(s, female), sentence_pron(s, female))
+                },
                 solution_speak: Some(sentence_thai(s, female)),
                 words: sentence_words(s, female),
                 sentence: Some((u, sent)),
@@ -636,12 +646,12 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                     3 => (
                         (0..nw).collect(),
                         (0..ns).collect(),
-                        vec![Thai, Listen, Meaning, Build, Tone, Fill, ToKorean, Shadow, Match, Listen, Build, Meaning, Fill, Shadow],
+                        vec![Thai, Listen, Meaning, Build, Tone, Fill, ToKorean, Shadow, Match, Listen, Dictation, Meaning, Fill, Shadow],
                     ),
                     _ => (
                         (0..nw).collect(),
                         (0..ns).collect(),
-                        vec![Meaning, Fill, Listen, ToKorean, Tone, Thai, Match, Build, Shadow, Listen, ToKorean, Tone, Fill, Build, Meaning, Thai, Match],
+                        vec![Meaning, Fill, Listen, ToKorean, Tone, Thai, Match, Build, Shadow, Listen, ToKorean, Tone, Fill, Dictation, Meaning, Thai, Match],
                     ),
                 }
             } else {
@@ -657,11 +667,11 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                     vec![Flash, Flash, Flash, Flash, Flash, Meaning, Thai, Listen, Tone, Meaning, Match, Fill, Build, Shadow, ToKorean],
                 ),
                 2 => ((0..nw).collect(), (0..ns.min(4)).collect(), vec![Thai, Listen, Meaning, Build, Tone, Fill, ToKorean, Shadow, Match, Listen]),
-                3 => ((0..nw).collect(), (0..ns).collect(), vec![Build, Shadow, ToKorean, Fill, Listen, Meaning, Build, Match, Fill, Thai, Shadow]),
+                3 => ((0..nw).collect(), (0..ns).collect(), vec![Build, Shadow, ToKorean, Fill, Listen, Meaning, Dictation, Match, Fill, Thai, Shadow]),
                 _ => (
                     (0..nw).collect(),
                     (0..ns).collect(),
-                    vec![Meaning, Fill, Listen, ToKorean, Tone, Thai, Match, Build, Shadow, Listen, ToKorean, Tone, Fill, Build, Meaning],
+                    vec![Meaning, Fill, Listen, ToKorean, Tone, Thai, Match, Build, Shadow, Listen, ToKorean, Tone, Fill, Dictation, Meaning],
                 ),
                 }
             };
@@ -681,7 +691,7 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 let mut word = wq[wi % wq.len()];
                 let sent = sq[si % sq.len()];
                 match k {
-                    Build | ToKorean | Shadow | Fill => si += 1,
+                    Build | ToKorean | Shadow | Fill | Dictation => si += 1,
                     Flash => {
                         word = words[fi % words.len()];
                         fi += 1;
@@ -1159,7 +1169,11 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
             for &(u, item, is_sentence) in ctx.mistakes.iter().take(12) {
                 if is_sentence {
                     let s = &UNITS[u].sentences[item];
-                    let k = if sc % 2 == 1 && s.ko.len() >= 2 { Kind::ToKorean } else { Kind::Build };
+                    let k = match sc % 3 {
+                        1 if s.ko.len() >= 2 => Kind::ToKorean,
+                        2 => Kind::Dictation,
+                        _ => Kind::Build,
+                    };
                     sc += 1;
                     out.push(make(rng, k, u, 0, item, &[], ctx));
                 } else {
