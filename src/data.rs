@@ -66,6 +66,9 @@ pub fn level_start(unit: usize) -> Option<(&'static str, &'static str)> {
 
 /// Words that appear only inside sentences: (Thai, Hangul pronunciation, tones).
 pub static EXTRA_TOKENS: &[(&str, &str, &str)] = &[
+    ("ยี่", "이", "F"),    // 20 = ยี่สิบ (in larger numbers)
+    ("เอ็ด", "엣", "L"),   // a final 1 after tens: สิบเอ็ด 11
+    ("หมื่น", "믄", "L"),  // 10,000
     ("คะ", "카", "H"), // a woman's polite ending in questions
     ("ไหม", "마이", "R"),
     ("มินจุน", "민준", ""),
@@ -1785,4 +1788,8 @@ pub static SCENES: &[Scene] = &[
         ],
     },
 ];
+
+/// Prices for the price listening drill (baht). Spoken as in the course sentences: ร้อยบาท, พันบาท
+/// (a leading หนึ่ง is left out, as people usually say it).
+pub static PRICES: &[u32] = &[20, 35, 40, 45, 50, 60, 75, 80, 90, 100, 120, 150, 180, 199, 200, 250, 300, 350, 400, 450, 500, 600, 750, 800, 900, 1000, 1200, 1500, 2000, 2500, 3500, 5000];
 

@@ -246,6 +246,8 @@ pub enum LessonKind {
     Signs,
     /// Alphabet tab: Thai digits.
     Digits,
+    /// Alphabet tab: hear a price and pick the amount (and the other way round).
+    Prices,
     /// Placement test: four questions from each course level (기초, 초급, 중급), easiest first.
     Placement,
     /// A conversation scene (index into data::SCENES), played turn by turn.
@@ -1159,6 +1161,57 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::Prices => {
+            let prices = crate::data::PRICES;
+            let mut order: Vec<usize> = (0..prices.len()).collect();
+            rng.shuffle(&mut order);
+            for (k, &i) in order.iter().take(10).enumerate() {
+                let n = prices[i];
+                // the nearest prices are the easiest to mix up (300 / 350 / 400)
+                let mut near: Vec<u32> = prices.iter().copied().filter(|&p| p != n).collect();
+                near.sort_by(|a, b| ((*a as f32 / n as f32).ln().abs()).partial_cmp(&((*b as f32 / n as f32).ln().abs())).unwrap_or(std::cmp::Ordering::Equal));
+                near.truncate(5);
+                rng.shuffle(&mut near);
+                let mut opts: Vec<u32> = vec![n];
+                opts.extend(near.into_iter().take(3));
+                rng.shuffle(&mut opts);
+                let correct = opts.iter().position(|&p| p == n).unwrap_or(0);
+                let (th, pron, tones) = thai_price(n);
+                let reverse = k >= 8; // the last two: see the amount, pick the Thai
+                out.push(if reverse {
+                    Exercise {
+                        badge: "가격 듣기",
+                        title: "태국어로 어떻게 말할까요?".into(),
+                        prompt_thai: None,
+                        prompt_ko: Some(baht_ko(n)),
+                        speak: None,
+                        listen_only: false,
+                        body: Body::Choice {
+                            options: opts.iter().map(|&p| { let (a, b, c) = thai_price(p); Card::thai(&a, &b, &c) }).collect(),
+                            correct,
+                        },
+                        solution: format!("{} = {} ({})", baht_ko(n), th, pron),
+                        solution_speak: Some(th.clone()),
+                        words: vec![],
+                        sentence: None,
+                    }
+                } else {
+                    Exercise {
+                        badge: "가격 듣기",
+                        title: if ctx.tts { "얼마라고 했을까요?".into() } else { "얼마일까요?".into() },
+                        prompt_thai: if ctx.tts { None } else { Some(Prompt { th: th.clone(), pron: pron.clone(), tones: tones.clone() }) },
+                        prompt_ko: None,
+                        speak: Some(th.clone()),
+                        listen_only: ctx.tts,
+                        body: Body::Choice { options: opts.iter().map(|&p| Card::ko(&baht_ko(p))).collect(), correct },
+                        solution: format!("{} {} = {}", th, pron, baht_ko(n)),
+                        solution_speak: None,
+                        words: vec![],
+                        sentence: None,
+                    }
+                });
+            }
+        }
         LessonKind::Placement => {
             let levels = crate::data::LEVELS;
             for (b, lv) in levels.iter().enumerate() {
@@ -1368,6 +1421,57 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
     out
 }
 
+/// A price in Thai words: (Thai, Hangul pronunciation, tone arrows), e.g. 350 → สามร้อยห้าสิบบาท.
+/// Up to 99,999. A leading หนึ่ง before ร้อย/พัน/หมื่น is left out (ร้อยห้าสิบ), a final 1 after
+/// tens is เอ็ด (สิบเอ็ด), 2 tens is ยี่สิบ.
+pub fn thai_price(n: u32) -> (String, String, String) {
+    const DIGIT: [&str; 10] = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
+    let mut parts: Vec<&'static str> = Vec::new();
+    let places = [(10_000, "หมื่น"), (1000, "พัน"), (100, "ร้อย")];
+    let mut rest = n;
+    for (value, word) in places {
+        let d = (rest / value) as usize;
+        rest %= value;
+        if d > 0 {
+            if !(d == 1 && parts.is_empty()) {
+                parts.push(DIGIT[d]);
+            }
+            parts.push(word);
+        }
+    }
+    let tens = (rest / 10) as usize;
+    let ones = (rest % 10) as usize;
+    match tens {
+        0 => {}
+        1 => parts.push("สิบ"),
+        2 => parts.extend(["ยี่", "สิบ"]),
+        d => parts.extend([DIGIT[d], "สิบ"]),
+    }
+    if ones == 1 && n > 10 {
+        parts.push("เอ็ด");
+    } else if ones > 0 || n == 0 {
+        parts.push(DIGIT[ones]);
+    }
+    parts.push("บาท");
+    let th: String = parts.concat();
+    let pron: Vec<&str> = parts.iter().map(|p| token_info(p).0).collect();
+    let tones: String = parts.iter().map(|p| tone_marks(token_info(p).1)).collect::<Vec<_>>().join(" ");
+    (th, pron.join(" "), tones)
+}
+
+/// "1,500바트"
+fn baht_ko(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{out}바트")
+}
+
 /// Checks that every lesson can be answered. Used by `--selftest`.
 pub fn selftest(check_audio: bool) -> Result<String, String> {
     if crate::tips::TIPS.len() != UNITS.len() {
@@ -1413,7 +1517,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
-        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Dialogue, LessonKind::Placement] {
+        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Prices, LessonKind::Dialogue, LessonKind::Placement] {
             for focus_set in [&[][..], &focus[..]] {
                 let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64], sentences: &[] });
                 if es.len() < 8 {
@@ -1539,6 +1643,9 @@ pub fn all_speech() -> Vec<String> {
     }
     for (t, _, _) in EXTRA_TOKENS {
         add(t.to_string());
+    }
+    for &n in crate::data::PRICES {
+        add(thai_price(n).0);
     }
     for c in crate::data::all_consonants() {
         add(c.name.to_string());

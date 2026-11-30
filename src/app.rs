@@ -749,6 +749,7 @@ impl App {
                         "signs" => Some(LessonKind::Signs),
                         "digits" => Some(LessonKind::Digits),
                         "toneear" => Some(LessonKind::ToneEar),
+                        "prices" => Some(LessonKind::Prices),
                         "scene" => Some(LessonKind::Scene { n: 0 }),
                         "placement" => Some(LessonKind::Placement),
                         "practice" => Some(LessonKind::Practice),
@@ -1068,7 +1069,7 @@ impl App {
         }
         let t = today();
         let (xp, practice, review) = match run.kind {
-            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Dialogue | LessonKind::Scene { .. } | LessonKind::Placement => (5 + run.first_right.min(5) as u32, true, false),
+            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Prices | LessonKind::Dialogue | LessonKind::Scene { .. } | LessonKind::Placement => (5 + run.first_right.min(5) as u32, true, false),
             LessonKind::Normal { lesson, .. } => {
                 let base = if lesson == LESSONS_PER_UNIT - 1 { 20 } else { 10 };
                 (base + if run.mistakes == 0 { 5 } else { 0 }, false, lesson == LESSONS_PER_UNIT - 1)
@@ -1409,8 +1410,9 @@ impl App {
         let rec: (LessonKind, &str, String) = if n_notes > 0 {
             (LessonKind::Mistakes, "오답 노트", format!("틀린 문제 {}개 다시 풀기", n_notes))
         } else {
-            let picks: [(LessonKind, &str, &str); 4] = [
+            let picks: [(LessonKind, &str, &str); 5] = [
                 (LessonKind::ToneEar, "성조 듣기 훈련", "비슷하게 들리는 단어를 성조로 구별해요"),
+                (LessonKind::Prices, "가격 듣기 훈련", "시장·택시에서 들리는 가격 알아듣기"),
                 (LessonKind::Dialogue, "대화 연습", "상대의 말에 알맞은 대답 고르기"),
                 (LessonKind::Letters, "자음 이름 읽기", "태국 글자와 친해지기"),
                 (LessonKind::Vowels, "모음 소리 맞추기", "모음이 내는 소리 익히기"),
@@ -2138,8 +2140,8 @@ impl App {
                     let now = ui.input(|i| i.time);
                     for (group, items) in [
                         (
-                            "귀 훈련 · 비슷하게 들리는 단어를 성조로 구별해요",
-                            &[("성조 듣기 훈련", LessonKind::ToneEar)][..],
+                            "귀 훈련 · 성조를 구별하고 가격을 알아들어요",
+                            &[("성조 듣기 훈련", LessonKind::ToneEar), ("가격 듣기 훈련", LessonKind::Prices)][..],
                         ),
                         (
                             "글자와 소리",
@@ -3614,6 +3616,7 @@ impl App {
                     LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs => ("읽기".to_string(), PRIMARY),
                     LessonKind::Digits => ("숫자".to_string(), PRIMARY),
                     LessonKind::ToneEar => ("성조".to_string(), PRIMARY),
+                    LessonKind::Prices => ("가격".to_string(), PRIMARY),
                     LessonKind::Dialogue | LessonKind::Scene { .. } => ("대화".to_string(), PRIMARY),
                     LessonKind::Placement => ("테스트".to_string(), PRIMARY),
                     _ => (format!("{}", run.missed.len()), if run.missed.is_empty() { muted() } else { RED }),
