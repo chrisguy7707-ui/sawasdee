@@ -705,6 +705,7 @@ impl App {
                         "signs" => Some(LessonKind::Signs),
                         "digits" => Some(LessonKind::Digits),
                         "toneear" => Some(LessonKind::ToneEar),
+                        "scene" => Some(LessonKind::Scene { n: 0 }),
                         "practice" => Some(LessonKind::Practice),
                         _ => None,
                     };
@@ -958,7 +959,7 @@ impl App {
         self.save_now = true;
         let t = today();
         let (xp, practice, review) = match run.kind {
-            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Dialogue => (5 + run.first_right.min(5) as u32, true, false),
+            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Dialogue | LessonKind::Scene { .. } => (5 + run.first_right.min(5) as u32, true, false),
             LessonKind::Normal { lesson, .. } => {
                 let base = if lesson == LESSONS_PER_UNIT - 1 { 20 } else { 10 };
                 (base + if run.mistakes == 0 { 5 } else { 0 }, false, lesson == LESSONS_PER_UNIT - 1)
@@ -1295,9 +1296,14 @@ impl App {
                 (LessonKind::Letters, "자음 이름 읽기", "태국 글자와 친해지기"),
                 (LessonKind::Vowels, "모음 소리 맞추기", "모음이 내는 소리 익히기"),
             ];
-            let usable: Vec<&(LessonKind, &str, &str)> = picks.iter().filter(|p| learned || p.0 != LessonKind::Dialogue).collect();
-            let p = usable[(t.rem_euclid(usable.len() as i32)) as usize];
-            (p.0, p.1, p.2.to_string())
+            let mut usable: Vec<(LessonKind, &str, String)> = picks.iter().filter(|p| learned || p.0 != LessonKind::Dialogue).map(|p| (p.0, p.1, p.2.to_string())).collect();
+            // a conversation scene, a different one each time it comes round
+            let sn = (t / 5).rem_euclid(crate::data::SCENES.len() as i32) as usize;
+            let scene = &crate::data::SCENES[sn];
+            if !scene.turns.iter().any(|x| self.paywall_locks((x.1).0)) {
+                usable.push((LessonKind::Scene { n: sn }, "대화 장면", format!("{} · 내 차례마다 알맞은 말 고르기", scene.title)));
+            }
+            usable.swap_remove((t.rem_euclid(usable.len() as i32)) as usize)
         };
         let mut action: Option<u8> = None;
         card_frame().inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
@@ -2865,8 +2871,32 @@ impl App {
     }
 
     /// Travel phrasebook: every unit's sentences, grouped by situation, to look up and play.
-    fn phrasebook(&mut self, ui: &mut Ui, col_w: f32, _now: f64) {
+    fn phrasebook(&mut self, ui: &mut Ui, col_w: f32, now: f64) {
         let female = self.p.female();
+        // conversation scenes: practise a whole situation turn by turn
+        ui.label(RichText::new("대화 장면 연습").font(bold(17.0)));
+        ui.label(RichText::new("식당·택시·호텔 같은 상황을 처음부터 끝까지, 내 차례마다 알맞은 말을 골라요").font(font(14.0)).color(muted()));
+        ui.add_space(6.0);
+        let mut pick: Option<usize> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            for (n, sc) in crate::data::SCENES.iter().enumerate() {
+                if Self::chip(ui, sc.title, false) {
+                    pick = Some(n);
+                }
+            }
+        });
+        if let Some(n) = pick {
+            let locked = crate::data::SCENES[n].turns.iter().any(|t| self.paywall_locks((t.1).0));
+            if locked {
+                self.show_paywall = true;
+            } else {
+                self.start(LessonKind::Scene { n }, now);
+            }
+        }
+        ui.add_space(16.0);
+        ui.label(RichText::new("상황별 문장").font(bold(17.0)));
+        ui.add_space(4.0);
         for (u, unit) in UNITS.iter().enumerate() {
             let locked = self.paywall_locks(u);
             let head = format!("{} · 문장 {}", unit.title, unit.sentences.len());
@@ -3302,7 +3332,7 @@ impl App {
                     LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs => ("읽기".to_string(), PRIMARY),
                     LessonKind::Digits => ("숫자".to_string(), PRIMARY),
                     LessonKind::ToneEar => ("성조".to_string(), PRIMARY),
-                    LessonKind::Dialogue => ("대화".to_string(), PRIMARY),
+                    LessonKind::Dialogue | LessonKind::Scene { .. } => ("대화".to_string(), PRIMARY),
                     _ => (format!("{}", run.missed.len()), if run.missed.is_empty() { muted() } else { RED }),
                 };
                 paint_note(p, hc, 26.0, c);

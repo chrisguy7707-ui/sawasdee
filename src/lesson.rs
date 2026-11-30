@@ -246,6 +246,8 @@ pub enum LessonKind {
     Signs,
     /// Alphabet tab: Thai digits.
     Digits,
+    /// A conversation scene (index into data::SCENES), played turn by turn.
+    Scene { n: usize },
     /// Alphabet tab: tone ear training. Words that a Korean ear hears as the same (same Hangul spelling)
     /// but that differ in tone, heard without the Thai text, plus naming the tone of a heard word.
     ToneEar,
@@ -1155,6 +1157,58 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::Scene { n } => {
+            use crate::data::{Cue, SCENES};
+            let scene = &SCENES[n.min(SCENES.len() - 1)];
+            let line = |(u, i): (usize, usize)| {
+                let s = &UNITS[u].sentences[i];
+                (sentence_thai(s, ctx.female), sentence_pron(s, ctx.female), sentence_tones(s, ctx.female))
+            };
+            let total = scene.turns.len();
+            for (k, (cue, ans)) in scene.turns.iter().enumerate() {
+                let right = line(*ans);
+                // wrong choices: other lines of this scene first (right words, wrong moment), then the same unit
+                let mut wrong: Vec<(String, String, String)> = Vec::new();
+                let mut pool: Vec<(usize, usize)> = scene.turns.iter().map(|t| t.1).filter(|a| a != ans).collect();
+                rng.shuffle(&mut pool);
+                let mut more: Vec<(usize, usize)> = (0..UNITS[ans.0].sentences.len()).map(|i| (ans.0, i)).filter(|a| a != ans).collect();
+                rng.shuffle(&mut more);
+                for a in pool.into_iter().take(2).chain(more) {
+                    let l = line(a);
+                    if l.0 != right.0 && !wrong.iter().any(|w| w.0 == l.0) {
+                        wrong.push(l);
+                    }
+                    if wrong.len() == 3 {
+                        break;
+                    }
+                }
+                let mut opts = vec![right.clone()];
+                opts.extend(wrong);
+                rng.shuffle(&mut opts);
+                let correct = opts.iter().position(|o| o.0 == right.0).unwrap_or(0);
+                let (title, prompt_thai, speak) = match cue {
+                    Cue::Say(text) => (format!("{}/{} · {}", k + 1, total, text), None, None),
+                    Cue::Hear(u, i) => {
+                        let (th, pron, tones) = line((*u, *i));
+                        (format!("{}/{} · 상대의 말에 뭐라고 할까요?", k + 1, total), Some(Prompt { th: th.clone(), pron, tones }), Some(th))
+                    }
+                };
+                let r = &UNITS[ans.0].sentences[ans.1];
+                out.push(Exercise {
+                    badge: "대화 장면",
+                    title,
+                    prompt_thai,
+                    prompt_ko: None,
+                    speak,
+                    listen_only: false,
+                    body: Body::Choice { options: opts.iter().map(|o| Card::thai(&o.0, &o.1, &o.2)).collect(), correct },
+                    solution: format!("{} · {} = {}", right.0, right.1, r.korean()),
+                    solution_speak: Some(right.0.clone()),
+                    words: vec![],
+                    sentence: Some(*ans),
+                });
+            }
+        }
         LessonKind::Dialogue => {
             let mut open = crate::data::dialogues_open(ctx.done);
             rng.shuffle(&mut open);
@@ -1317,6 +1371,21 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
                     check_ex(&e, false)?;
                     n += 1;
                 }
+            }
+        }
+        for sn in 0..crate::data::SCENES.len() {
+            let es = build(LessonKind::Scene { n: sn }, &mut rng, &Ctx { tts: true, female: seed % 2 == 0, focus: &[], mistakes: &[], done: &[9; 64], sentences: &[] });
+            if es.len() != crate::data::SCENES[sn].turns.len() {
+                return Err(format!("scene {sn} lost turns"));
+            }
+            for e in es {
+                if let Body::Choice { options, .. } = &e.body {
+                    if options.len() < 3 {
+                        return Err(format!("scene {sn}: too few choices"));
+                    }
+                }
+                check_ex(&e, seed % 2 == 0)?;
+                n += 1;
             }
         }
         let mistakes: Vec<(usize, usize, bool)> = vec![(0, 2, false), (3, 1, true), (6, 4, true), (11, 9, false), (9, 3, true), (1, 0, false)];

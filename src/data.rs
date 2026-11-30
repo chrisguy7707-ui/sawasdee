@@ -1692,3 +1692,97 @@ pub fn dialogues_open(done: &[u8]) -> Vec<usize> {
     let ok = |u: usize| done.get(u).copied().unwrap_or(0) >= 2;
     (0..DIALOGUES.len()).filter(|&k| ok(DIALOGUES[k].0) && ok(DIALOGUES[k].2)).collect()
 }
+
+// ---------------------------------------------------------------- conversation scenes
+
+/// What starts a turn of a scene: a situation told in Korean, or a line the other person says.
+pub enum Cue {
+    Say(&'static str),
+    Hear(usize, usize),
+}
+
+/// A short situation played turn by turn; at each turn the learner picks their line.
+/// Built only from course sentences (unit, sentence index), so every line has a recording.
+pub struct Scene {
+    pub title: &'static str,
+    pub turns: &'static [(Cue, (usize, usize))],
+}
+
+pub static SCENES: &[Scene] = &[
+    Scene {
+        title: "식당에서 주문하기",
+        turns: &[
+            (Cue::Say("식당에 들어왔어요. 두 사람 자리를 부탁해요"), (12, 11)),
+            (Cue::Say("메뉴판을 달라고 해요"), (12, 3)),
+            (Cue::Say("매운 것을 못 먹는다고 말해요"), (13, 1)),
+            (Cue::Say("쏨땀을 주문해요"), (3, 7)),
+            (Cue::Say("안 맵게 해 달라고 해요"), (3, 3)),
+            (Cue::Say("다 먹었어요. 계산을 부탁해요"), (3, 5)),
+        ],
+    },
+    Scene {
+        title: "카페에서",
+        turns: &[
+            (Cue::Say("커피 한 잔을 시켜요"), (12, 0)),
+            (Cue::Say("너무 달지 않게 해 달라고 해요"), (12, 2)),
+            (Cue::Say("얼음도 달라고 해요"), (12, 1)),
+            (Cue::Say("빨대도 부탁해요"), (12, 8)),
+        ],
+    },
+    Scene {
+        title: "택시 타기",
+        turns: &[
+            (Cue::Say("택시를 탔어요. 기차역으로 가 달라고 해요"), (9, 4)),
+            (Cue::Say("역까지 먼지 물어봐요"), (4, 5)),
+            (Cue::Say("너무 빨라요. 천천히 가 달라고 해요"), (9, 3)),
+            (Cue::Say("다 왔어요. 여기서 세워 달라고 해요"), (9, 0)),
+        ],
+    },
+    Scene {
+        title: "호텔 체크인",
+        turns: &[
+            (Cue::Say("프런트에서 오늘 체크인한다고 말해요"), (14, 6)),
+            (Cue::Say("방을 이틀 예약했다고 말해요"), (14, 0)),
+            (Cue::Say("와이파이가 있는지 물어요"), (14, 2)),
+            (Cue::Say("체크아웃이 몇 시인지 물어요"), (14, 5)),
+            (Cue::Say("방에 왔는데 온수가 안 나와요. 프런트에 말해요"), (14, 3)),
+        ],
+    },
+    Scene {
+        title: "시장에서 흥정하기",
+        turns: &[
+            (Cue::Say("망고 1킬로가 얼마인지 물어요"), (27, 3)),
+            (Cue::Hear(2, 1), (27, 2)),
+            (Cue::Say("바나나도 2킬로 사요"), (27, 4)),
+            (Cue::Say("봉지도 달라고 해요"), (27, 9)),
+        ],
+    },
+    Scene {
+        title: "마사지 가게",
+        turns: &[
+            (Cue::Say("발 마사지 한 시간을 부탁해요"), (33, 1)),
+            (Cue::Hear(33, 4), (33, 3)),
+            (Cue::Say("어깨가 많이 뻣뻣하다고 말해요"), (33, 11)),
+            (Cue::Say("끝났어요. 정말 편안했다고 말해요"), (33, 8)),
+        ],
+    },
+    Scene {
+        title: "약국에서",
+        turns: &[
+            (Cue::Say("약국을 찾고 있어요. 지나가는 사람에게 물어요"), (29, 5)),
+            (Cue::Say("약사에게 감기에 걸렸다고 말해요"), (29, 1)),
+            (Cue::Say("열도 있다고 말해요"), (29, 2)),
+            (Cue::Say("목이 아프고 기침한다고 말해요"), (29, 3)),
+        ],
+    },
+    Scene {
+        title: "공항에 도착해서",
+        turns: &[
+            (Cue::Hear(32, 3), (32, 2)),
+            (Cue::Say("짐을 찾아야 해요. 가방이 어디 있는지 물어요"), (32, 5)),
+            (Cue::Say("출구가 어디인지 물어요"), (32, 9)),
+            (Cue::Say("안내 데스크에서 지도를 달라고 해요"), (4, 8)),
+        ],
+    },
+];
+
