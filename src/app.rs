@@ -829,6 +829,9 @@ impl App {
                 _ => {}
             }
         }
+        if !app.demo && app.shot.is_none() {
+            app.push_widget();
+        }
         if app.shot.is_none() && app.p.reminder_on {
             // Opening the app re-books the next 7 days (and skips today if already studied).
             app.sync_reminder();
@@ -1141,6 +1144,7 @@ impl eframe::App for App {
         // for the next automatic save.
         if self.save_now {
             self.save_now = false;
+            self.push_widget();
             if let Some(storage) = frame.storage_mut() {
                 self.save(storage);
                 storage.flush();
@@ -2352,6 +2356,15 @@ impl App {
     }
 
     /// Books (or cancels) the daily reminders to match the saved settings.
+    /// Android home-screen widget: today's review count and the streak.
+    fn push_widget(&self) {
+        if self.demo || self.shot.is_some() {
+            return;
+        }
+        let due = (self.p.due_count() + self.p.due_sentences().len()) as u32;
+        notify::widget_update(due, self.p.streak_now(), self.p.last_day == today());
+    }
+
     /// The reminder messages, with the learner's own numbers where they help
     /// (one message is shown per day, in turn).
     fn reminder_messages(&self) -> Vec<String> {

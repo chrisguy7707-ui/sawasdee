@@ -67,7 +67,7 @@ def build_aab(tmp, aapt2, android_jar, version, version_code, dex_dir, so, ks, p
     res_zip = os.path.join(tmp, "res.zip")
     proto = os.path.join(tmp, "base_proto.apk")
     run([aapt2, "link", "--proto-format", "-o", proto, "-I", android_jar,
-         "--manifest", os.path.join(APP, "android", "pkg", "AndroidManifest.xml"),
+         "--manifest", os.path.join(APP, "android", "pkg", "AndroidManifest.xml"), "--auto-add-overlay",
          "-R", res_zip] + [x for r in extra_res for x in ("-R", r)] + ["--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
          "--version-code", str(version_code), "--version-name", version,
          "--compile-sdk-version-code", PLATFORM, "--compile-sdk-version-name", "16"])
@@ -131,7 +131,7 @@ def main():
         base = os.path.join(tmp, "base.apk")
         lib_jars, lib_res = prepare_libs(tmp)
         run([aapt2, "link", "-o", base, "-I", android_jar,
-             "--manifest", os.path.join(APP, "android", "pkg", "AndroidManifest.xml"),
+             "--manifest", os.path.join(APP, "android", "pkg", "AndroidManifest.xml"), "--auto-add-overlay",
              "-R", res_zip] + [x for r in lib_res for x in ("-R", r)] + ["--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
              "--version-code", str(version_code), "--version-name", version,
              "--compile-sdk-version-code", PLATFORM, "--compile-sdk-version-name", "16"])

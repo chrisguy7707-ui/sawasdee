@@ -149,6 +149,11 @@ pub fn billing_message() -> String {
     imp::billing_message()
 }
 
+/// Android home-screen widget: save today's numbers and re-draw it (nothing elsewhere).
+pub fn widget_update(due: u32, streak: u32, studied_today: bool) {
+    imp::widget_update(due, streak, studied_today);
+}
+
 // ------------------------------------------------------------------------- iPhone
 #[cfg(target_os = "ios")]
 mod imp {
@@ -206,6 +211,8 @@ mod imp {
     pub fn billing_message() -> String {
         String::new()
     }
+
+    pub fn widget_update(_due: u32, _streak: u32, _studied_today: bool) {}
     pub fn back_pressed() -> bool {
         false
     }
@@ -357,6 +364,18 @@ mod imp {
     pub fn billing_message() -> String {
         billing_text("takeMessage")
     }
+
+    pub fn widget_update(due: u32, streak: u32, studied_today: bool) {
+        with_class("com.sawasdee.thai.TodayWidget", |env, act, cls| {
+            env.call_static_method(
+                cls,
+                "push",
+                "(Landroid/content/Context;IIZ)V",
+                &[JValue::Object(act), JValue::Int(due as i32), JValue::Int(streak as i32), JValue::Bool(studied_today as u8)],
+            )?;
+            Ok(())
+        });
+    }
     pub fn back_pressed() -> bool {
         with_class("com.sawasdee.thai.MainActivity", |env, _act, cls| Ok(env.call_static_method(cls, "consumeBack", "()Z", &[])?.z()?)).unwrap_or(false)
     }
@@ -485,6 +504,8 @@ mod imp {
     pub fn billing_message() -> String {
         String::new()
     }
+
+    pub fn widget_update(_due: u32, _streak: u32, _studied_today: bool) {}
     pub fn back_pressed() -> bool {
         false
     }
