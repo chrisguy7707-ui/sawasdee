@@ -5,6 +5,7 @@ pub mod kit;
 pub mod lesson;
 pub mod notify;
 pub mod pitch;
+pub mod tips;
 
 use std::path::PathBuf;
 

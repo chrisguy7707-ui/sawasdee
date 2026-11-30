@@ -249,6 +249,8 @@ pub struct Ctx<'a> {
     pub mistakes: &'a [(usize, usize, bool)],
     /// Lessons finished per unit (dialogues use only what the learner has reached).
     pub done: &'a [u8],
+    /// Sentences due for review, most needed first: (unit, sentence index) (practice only).
+    pub sentences: &'a [(usize, usize)],
 }
 
 fn pick_options(rng: &mut Rng, u: usize, correct: usize, make: impl Fn(usize) -> Card) -> (Vec<Card>, usize) {
@@ -1199,14 +1201,28 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
             let (u0, i0) = focus[0];
             let weakest: Vec<(usize, usize)> = focus.iter().copied().take(5).collect();
             out.push(make(rng, Kind::Match, u0, i0, 0, &weakest, ctx));
-            // One sentence using a weak word if possible.
-            let unit = &UNITS[u0];
-            let w0 = unit.words[i0].th;
-            let sent = unit.sentences.iter().position(|s| sentence_tokens(s, ctx.female).contains(&w0)).unwrap_or_else(|| rng.below(unit.sentences.len()));
-            out.push(make(rng, Kind::Build, u0, i0, sent, &focus, ctx));
-            // Mix the order a little but keep matching near the end.
+            // Sentences that are due come back on their own schedule (up to three);
+            // otherwise one sentence using a weak word.
+            let n_sent = ctx.sentences.len().min(3);
+            for (k, &(su, si)) in ctx.sentences.iter().take(3).enumerate() {
+                let s = &UNITS[su].sentences[si];
+                let kind = match k % 3 {
+                    1 if s.ko.len() >= 2 => Kind::ToKorean,
+                    2 => Kind::Dictation,
+                    _ => Kind::Build,
+                };
+                out.push(make(rng, kind, su, 0, si, &[], ctx));
+            }
+            if n_sent == 0 {
+                let unit = &UNITS[u0];
+                let w0 = unit.words[i0].th;
+                let sent = unit.sentences.iter().position(|s| sentence_tokens(s, ctx.female).contains(&w0)).unwrap_or_else(|| rng.below(unit.sentences.len()));
+                out.push(make(rng, Kind::Build, u0, i0, sent, &focus, ctx));
+            }
+            // Mix the order a little but keep matching and the sentences near the end.
             let n = out.len();
-            rng.shuffle(&mut out[..n - 2]);
+            let tail = 1 + n_sent.max(1);
+            rng.shuffle(&mut out[..n - tail]);
         }
     }
     out
@@ -1214,6 +1230,9 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
 
 /// Checks that every lesson can be answered. Used by `--selftest`.
 pub fn selftest(check_audio: bool) -> Result<String, String> {
+    if crate::tips::TIPS.len() != UNITS.len() {
+        return Err(format!("unit tips: {} for {} units", crate::tips::TIPS.len(), UNITS.len()));
+    }
     let mut n = 0;
     for (u, unit) in UNITS.iter().enumerate() {
         for w in unit.words {
@@ -1235,7 +1254,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
                 for tts in [false, true] {
                     for seed in 1..30u64 {
                         let mut rng = Rng::new(seed);
-                        let ctx = Ctx { tts, female, focus: &[], mistakes: &[], done: &[9; 64] };
+                        let ctx = Ctx { tts, female, focus: &[], mistakes: &[], done: &[9; 64], sentences: &[] };
                         for ex in build(LessonKind::Normal { unit: u, lesson }, &mut rng, &ctx) {
                             check_ex(&ex, female)?;
                             n += 1;
@@ -1249,13 +1268,14 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
     let focus: Vec<(usize, usize)> = vec![(2, 3), (0, 6), (4, 1), (5, 9), (1, 0), (3, 2)];
     for seed in 1..50u64 {
         let mut rng = Rng::new(seed);
-        for ex in build(LessonKind::Practice, &mut rng, &Ctx { tts: true, female: seed % 2 == 0, focus: &focus, mistakes: &[], done: &[9; 64] }) {
+        let due_s: Vec<(usize, usize)> = vec![(0, 1), (7, 2), (20, 0), (3, 4)];
+        for ex in build(LessonKind::Practice, &mut rng, &Ctx { tts: seed % 3 != 0, female: seed % 2 == 0, focus: &focus, mistakes: &[], done: &[9; 64], sentences: if seed % 2 == 0 { &due_s } else { &[] } }) {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
         for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Dialogue] {
             for focus_set in [&[][..], &focus[..]] {
-                let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64] });
+                let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64], sentences: &[] });
                 if es.len() < 8 {
                     return Err(format!("{kind:?} lesson too short: {}", es.len()));
                 }
@@ -1266,7 +1286,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             }
         }
         let mistakes: Vec<(usize, usize, bool)> = vec![(0, 2, false), (3, 1, true), (6, 4, true), (11, 9, false), (9, 3, true), (1, 0, false)];
-        let ex = build(LessonKind::Mistakes, &mut rng, &Ctx { tts: seed % 3 == 0, female: seed % 2 == 0, focus: &[], mistakes: &mistakes, done: &[9; 64] });
+        let ex = build(LessonKind::Mistakes, &mut rng, &Ctx { tts: seed % 3 == 0, female: seed % 2 == 0, focus: &[], mistakes: &mistakes, done: &[9; 64], sentences: &[] });
         if ex.len() != mistakes.len() {
             return Err("mistake review lost questions".into());
         }

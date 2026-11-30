@@ -78,6 +78,10 @@ pub struct Progress {
     pub reminder_min: u32,
     /// Words the learner starred in the word list, keyed "unit-word".
     pub starred: Vec<String>,
+    /// Memory of each course sentence answered in a test, keyed "unit-sentence" (same schedule as words).
+    pub sstats: BTreeMap<String, WordStat>,
+    /// Units whose tip card was already shown before the first lesson.
+    pub tips_seen: Vec<usize>,
 }
 
 /// One entry of the mistake notebook: a word or a sentence answered wrongly.
@@ -130,6 +134,8 @@ impl Default for Progress {
             reminder_on: false,
             reminder_min: 20 * 60,
             starred: Vec::new(),
+            sstats: BTreeMap::new(),
+            tips_seen: Vec::new(),
         }
     }
 }
@@ -227,8 +233,37 @@ impl Progress {
 
     /// Record an answer for a word.
     fn record(&mut self, (u, i): (usize, usize), right: bool) {
+        let st = self.stats.entry(wkey(u, i)).or_insert(WordStat { level: 0, due: today(), right: 0, wrong: 0 });
+        Self::schedule(st, right);
+    }
+
+    /// Record an answer for a whole sentence (built, translated or written down from listening).
+    fn record_sentence(&mut self, u: usize, si: usize, right: bool) {
+        let st = self.sstats.entry(wkey(u, si)).or_insert(WordStat { level: 0, due: today(), right: 0, wrong: 0 });
+        Self::schedule(st, right);
+    }
+
+    /// Sentences due for review today, most needed first (only ones already met in a test).
+    fn due_sentences(&self) -> Vec<(usize, usize)> {
         let t = today();
-        let st = self.stats.entry(wkey(u, i)).or_insert(WordStat { level: 0, due: t, right: 0, wrong: 0 });
+        let mut list: Vec<((u8, i64), (usize, usize))> = self
+            .sstats
+            .iter()
+            .filter(|(_, s)| s.due <= t)
+            .filter_map(|(k, s)| {
+                let (a, b) = k.split_once('-')?;
+                let (u, si) = (a.parse::<usize>().ok()?, b.parse::<usize>().ok()?);
+                (u < UNITS.len() && si < UNITS[u].sentences.len()).then_some(((s.level, -(s.wrong as i64)), (u, si)))
+            })
+            .collect();
+        list.sort_by_key(|(k, _)| *k);
+        list.into_iter().map(|(_, w)| w).collect()
+    }
+
+    /// Spaced repetition: a right answer on or after the due day moves the item up a level,
+    /// a wrong answer starts it over today.
+    fn schedule(st: &mut WordStat, right: bool) {
+        let t = today();
         if right {
             st.right += 1;
             if st.due <= t {
@@ -386,6 +421,8 @@ pub struct App {
     /// Google Play build: the full unlock has been bought (asked from Play at every start)
     owned: bool,
     show_paywall: bool,
+    /// unit tip card on screen: (unit, start the unit's first lesson after it)
+    tip_unit: Option<(usize, bool)>,
     /// word list: 0 = words, 1 = travel phrasebook
     words_mode: u8,
     /// word list filter: 0 = all (by unit), 1 = starred, 2 = weak
@@ -505,6 +542,7 @@ impl App {
             confirm_exit: false,
             owned: false,
             show_paywall: false,
+            tip_unit: None,
             words_mode: 0,
             word_filter: 0,
             word_initial: None,
@@ -628,6 +666,11 @@ impl App {
                             app.p.starred.push(k.to_string());
                         }
                     }
+                }
+                "tips" => {
+                    app.p.done[0] = 5;
+                    app.p.done[1] = 5;
+                    app.tip_unit = Some((16, true));
                 }
                 "notebook" => {
                     app.tab = Tab::Notebook;
@@ -819,7 +862,8 @@ impl App {
             _ => self.p.review_order(),
         };
         let mistakes = self.p.notebook_order();
-        let ctx = lesson::Ctx { tts: self.audio.available(), female: self.p.female(), focus: &focus, mistakes: &mistakes, done: &self.p.done };
+        let due_s = if kind == LessonKind::Practice { self.p.due_sentences() } else { Vec::new() };
+        let ctx = lesson::Ctx { tts: self.audio.available(), female: self.p.female(), focus: &focus, mistakes: &mistakes, done: &self.p.done, sentences: &due_s };
         lesson::build(kind, &mut self.rng, &ctx)
     }
 
@@ -846,7 +890,62 @@ impl App {
     }
 
     fn try_start(&mut self, unit: usize, lesson: usize, now: f64) {
+        // the unit's tip card comes first, once, before its first lesson
+        if lesson == 0 && !self.demo && !self.p.tips_seen.contains(&unit) && !crate::tips::of(unit).is_empty() {
+            self.tip_unit = Some((unit, true));
+            return;
+        }
         self.start(LessonKind::Normal { unit, lesson }, now);
+    }
+
+    /// The tip card of a unit: a few grammar and usage points, before the first lesson or from the banner.
+    fn tip_window(&mut self, ctx: &egui::Context, now: f64) {
+        let Some((u, then_start)) = self.tip_unit else { return };
+        let mut close = false;
+        let mut go = false;
+        egui::Window::new("unit_tip")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .fixed_size(vec2(ctx.content_rect().width().min(440.0) - 24.0, 0.0))
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new(format!("단원 {} · {}", u + 1, UNITS[u].title)).font(font(14.0)).color(muted()));
+                ui.label(RichText::new("이 단원의 요점").font(bold(22.0)));
+                ui.add_space(8.0);
+                for tip in crate::tips::of(u) {
+                    ui.horizontal_top(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(14.0, 22.0), Sense::hover());
+                        ui.painter().circle_filled(Pos2::new(r.center().x, r.top() + 11.0), 3.0, PRIMARY);
+                        ui.add(egui::Label::new(RichText::new(*tip).font(font(15.0))).wrap());
+                    });
+                    ui.add_space(6.0);
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let w = ui.available_width();
+                    if then_start {
+                        if button3d(ui, "레슨 시작", vec2((w - 8.0) * 0.6, 48.0), PRIMARY, true).clicked() {
+                            go = true;
+                        }
+                        if outline_button(ui, "닫기", vec2((w - 8.0) * 0.4, 48.0), fg()).clicked() {
+                            close = true;
+                        }
+                    } else if button3d(ui, "확인", vec2(w, 48.0), PRIMARY, true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if go || close {
+            self.tip_unit = None;
+            if then_start && !self.p.tips_seen.contains(&u) {
+                self.p.tips_seen.push(u);
+            }
+        }
+        if go {
+            self.start(LessonKind::Normal { unit: u, lesson: 0 }, now);
+        }
     }
 
     fn finish(&mut self, run: Run, now: f64) {
@@ -1094,6 +1193,7 @@ impl App {
 
     fn paint_toast(&mut self, ctx: &egui::Context, now: f64) {
         self.paywall_window(ctx, now);
+        self.tip_window(ctx, now);
         let Some((text, t0)) = self.toast.clone() else { return };
         let age = now - t0;
         if age > 3.0 {
@@ -1182,7 +1282,7 @@ impl App {
             });
         });
         ui.add_space(8.0);
-        let due = self.p.due_count();
+        let due = self.p.due_count() + self.p.due_sentences().len();
         let n = self.p.notebook.len();
         let half = (w - 8.0) / 2.0;
         ui.horizontal(|ui| {
@@ -1468,14 +1568,17 @@ impl App {
         ui.add_space(12.0);
         // hearts
         // review of weak words
-        let due = self.p.due_count();
+        let (due_w, due_s) = (self.p.due_count(), self.p.due_sentences().len());
+        let due = due_w + due_s;
         let learned = self.p.words_learned();
         if learned > 0 {
             card_frame().show(ui, |ui| {
                 ui.set_width(w - 40.0);
                 ui.label(RichText::new("복습하기").font(bold(17.0)));
-                let msg = if due > 0 {
-                    format!("다시 볼 때가 된 단어가 {}개 있어요.", due)
+                let msg = if due_s > 0 {
+                    format!("다시 볼 때가 된 단어 {}개, 문장 {}개가 있어요", due_w, due_s)
+                } else if due > 0 {
+                    format!("다시 볼 때가 된 단어가 {}개 있어요", due)
                 } else {
                     "오늘 복습할 단어를 모두 끝냈어요".to_string()
                 };
@@ -1602,6 +1705,8 @@ impl App {
                 // banner
                 let (row, _) = ui.allocate_exact_size(vec2(full, 92.0), Sense::hover());
                 let banner = Rect::from_min_size(Pos2::new(left, row.top()), vec2(col_w, 88.0));
+                // tapping the banner shows the unit's tips
+                let banner_tap = ui.interact(banner, ui.scope_id().with(("banner", u)), Sense::click());
                 let paid_locked = self.paywall_locks(u);
                 let unlocked = !paid_locked && (self.p.done[u] > 0 || current.map(|c| c.0 == u).unwrap_or(false) || u == 0);
                 let bc = if unlocked { color } else { faint() };
@@ -1627,6 +1732,18 @@ impl App {
                     bold(14.0),
                     Color32::from_white_alpha(225),
                 );
+                if !crate::tips::of(u).is_empty() && !paid_locked {
+                    let p = ui.painter();
+                    let tip_pos = if col_w < 420.0 { banner.right_bottom() + vec2(-22.0, -18.0) } else { banner.right_bottom() + vec2(-22.0, -14.0) };
+                    p.text(tip_pos, Align2::RIGHT_CENTER, "요점 보기 ›", bold(12.0), Color32::from_white_alpha(230));
+                }
+                if banner_tap.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    if paid_locked {
+                        self.show_paywall = true;
+                    } else if !crate::tips::of(u).is_empty() {
+                        self.tip_unit = Some((u, false));
+                    }
+                }
                 ui.add_space(26.0);
                 let sign = if u % 2 == 0 { -1.0 } else { 1.0 };
                 let offsets = [0.0, 62.0, 96.0, 62.0, 0.0];
@@ -3398,6 +3515,10 @@ impl App {
         let words = run.ex().words.clone();
         for w in words {
             self.p.record(w, ok);
+        }
+        // Sentences get their own review schedule (only real tests: not the repeat-aloud card).
+        if let (Some((u, si)), false) = (run.ex().sentence, matches!(run.ex().body, Body::Flash { .. })) {
+            self.p.record_sentence(u, si, ok);
         }
         if ok {
             run.combo += 1;
