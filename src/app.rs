@@ -85,6 +85,8 @@ pub struct Progress {
     /// Day a course lesson was last finished, and day another practice (alphabet, tones, dialogue…) was.
     pub lesson_day: i32,
     pub extra_day: i32,
+    /// Week (day / 7) in which a missed day was last forgiven: one rest day a week keeps the streak.
+    pub rest_week: i32,
 }
 
 /// One entry of the mistake notebook: a word or a sentence answered wrongly.
@@ -141,6 +143,7 @@ impl Default for Progress {
             tips_seen: Vec::new(),
             lesson_day: 0,
             extra_day: 0,
+            rest_week: -1,
         }
     }
 }
@@ -156,11 +159,16 @@ impl Progress {
 
     pub fn streak_now(&self) -> u32 {
         let t = today();
-        if self.last_day == t || self.last_day == t - 1 {
+        if self.last_day == t || self.last_day == t - 1 || (self.last_day == t - 2 && self.rest_ok(t - 1)) {
             self.streak
         } else {
             0
         }
+    }
+
+    /// Can the missed `day` be forgiven? One rest day per week (weeks counted from day / 7).
+    fn rest_ok(&self, day: i32) -> bool {
+        self.rest_week != day.div_euclid(7)
     }
 
     fn xp_today(&self) -> u32 {
@@ -354,6 +362,8 @@ struct Run {
     note: Option<String>,
     /// Notebook entries that graduated during this lesson.
     graduated: usize,
+    /// First-try result of each question, in order (the placement test reads it).
+    results: Vec<bool>,
 }
 
 impl Run {
@@ -426,6 +436,11 @@ pub struct App {
     /// Google Play build: the full unlock has been bought (asked from Play at every start)
     owned: bool,
     show_paywall: bool,
+    /// the lesson just finished used this week's rest day (said on the summary)
+    rest_used: bool,
+    welcome_test_hint: bool,
+    /// placement test result on screen: right answers per level (기초, 초급, 중급)
+    placement: Option<[usize; 3]>,
     /// unit tip card on screen: (unit, start the unit's first lesson after it)
     tip_unit: Option<(usize, bool)>,
     /// word list: 0 = words, 1 = travel phrasebook
@@ -547,6 +562,9 @@ impl App {
             confirm_exit: false,
             owned: false,
             show_paywall: false,
+            rest_used: false,
+            welcome_test_hint: false,
+            placement: None,
             tip_unit: None,
             words_mode: 0,
             word_filter: 0,
@@ -673,6 +691,9 @@ impl App {
                         }
                     }
                 }
+                "placement-result" => {
+                    app.placement = Some([4, 3, 1]);
+                }
                 "tips" => {
                     app.p.done[0] = 5;
                     app.p.done[1] = 5;
@@ -706,6 +727,7 @@ impl App {
                         "digits" => Some(LessonKind::Digits),
                         "toneear" => Some(LessonKind::ToneEar),
                         "scene" => Some(LessonKind::Scene { n: 0 }),
+                        "placement" => Some(LessonKind::Placement),
                         "practice" => Some(LessonKind::Practice),
                         _ => None,
                     };
@@ -892,8 +914,10 @@ impl App {
             graduated: 0,
             confirm_quit: false,
             note: None,
+            results: Vec::new(),
         });
         self.summary = None;
+        self.rest_used = false;
     }
 
     fn try_start(&mut self, unit: usize, lesson: usize, now: f64) {
@@ -903,6 +927,57 @@ impl App {
             return;
         }
         self.start(LessonKind::Normal { unit, lesson }, now);
+    }
+
+    /// Placement test result: right answers per level and the suggested start.
+    fn placement_window(&mut self, ctx: &egui::Context) {
+        let Some(score) = self.placement else { return };
+        let levels = crate::data::LEVELS;
+        // pass a level (3 of 4 right) to skip it
+        let rec = if score[0] >= 3 && score[1] >= 3 { 2 } else if score[0] >= 3 { 1 } else { 0 };
+        let mut close = false;
+        egui::Window::new("placement")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .fixed_size(vec2(ctx.content_rect().width().min(420.0) - 24.0, 0.0))
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new("실력 테스트 결과").font(bold(22.0)));
+                ui.add_space(8.0);
+                for (k, lv) in levels.iter().enumerate().take(3) {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(lv.1).font(bold(15.0)));
+                        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 48.0, 10.0), Sense::hover());
+                        progress_bar(ui.painter(), r, score[k] as f32 / 4.0, if score[k] >= 3 { GREEN } else { PRIMARY });
+                        ui.label(RichText::new(format!("{}/4", score[k])).font(font(14.0)).color(muted()));
+                    });
+                }
+                ui.add_space(8.0);
+                let (start, name) = (levels[rec].0, levels[rec].1);
+                let msg = if rec == 0 {
+                    "기초부터 차근차근 시작하는 걸 추천해요".to_string()
+                } else {
+                    format!("{} 과정(단원 {})부터 시작하는 걸 추천해요. 앞 단원은 끝낸 것으로 해요", name, start + 1)
+                };
+                ui.add(egui::Label::new(RichText::new(msg).font(font(15.0))).wrap());
+                ui.add_space(10.0);
+                let w = ui.available_width();
+                if button3d(ui, if rec == 0 { "기초부터 시작" } else { "추천대로 시작" }, vec2(w, 48.0), PRIMARY, true).clicked() {
+                    self.p.skip_to(start);
+                    self.scroll_to_current = true;
+                    self.save_now = true;
+                    close = true;
+                }
+                if rec > 0 && outline_button(ui, "처음부터 할게요", vec2(w, 46.0), fg()).clicked() {
+                    self.scroll_to_current = true;
+                    close = true;
+                }
+            });
+        if close {
+            self.placement = None;
+        }
     }
 
     /// The tip card of a unit: a few grammar and usage points, before the first lesson or from the banner.
@@ -957,9 +1032,20 @@ impl App {
 
     fn finish(&mut self, run: Run, now: f64) {
         self.save_now = true;
+        if run.kind == LessonKind::Placement {
+            let mut score = [0usize; 3];
+            for (k, ok) in run.results.iter().enumerate() {
+                if *ok {
+                    score[(k / 4).min(2)] += 1;
+                }
+            }
+            self.placement = Some(score);
+            self.tab = Tab::Learn;
+            return;
+        }
         let t = today();
         let (xp, practice, review) = match run.kind {
-            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Dialogue | LessonKind::Scene { .. } => (5 + run.first_right.min(5) as u32, true, false),
+            LessonKind::Practice | LessonKind::Mistakes | LessonKind::Letters | LessonKind::Vowels | LessonKind::Spelling | LessonKind::ConsonantClass | LessonKind::ToneRules | LessonKind::Finals | LessonKind::Reading | LessonKind::SentenceReading | LessonKind::Signs | LessonKind::Digits | LessonKind::ToneEar | LessonKind::Dialogue | LessonKind::Scene { .. } | LessonKind::Placement => (5 + run.first_right.min(5) as u32, true, false),
             LessonKind::Normal { lesson, .. } => {
                 let base = if lesson == LESSONS_PER_UNIT - 1 { 20 } else { 10 };
                 (base + if run.mistakes == 0 { 5 } else { 0 }, false, lesson == LESSONS_PER_UNIT - 1)
@@ -982,14 +1068,23 @@ impl App {
         let streak_up = if self.p.last_day == t {
             None
         } else {
-            self.p.streak = if self.p.last_day == t - 1 { self.p.streak + 1 } else { 1 };
+            self.p.streak = if self.p.last_day == t - 1 {
+                self.p.streak + 1
+            } else if self.p.last_day == t - 2 && self.p.rest_ok(t - 1) && self.p.streak > 0 {
+                // missed yesterday only: this week's rest day keeps the streak
+                self.p.rest_week = (t - 1).div_euclid(7);
+                self.rest_used = true;
+                self.p.streak + 1
+            } else {
+                1
+            };
             self.p.last_day = t;
             self.p.best_streak = self.p.best_streak.max(self.p.streak);
             Some(self.p.streak)
         };
-        if streak_up.is_some() && self.p.reminder_on {
-            // Studied today: move today's reminder out of the way.
-            notify::schedule(self.p.reminder_min, true);
+        if self.p.reminder_on {
+            // Studied today: move today's reminder out of the way, and refresh the counts in the messages.
+            self.sync_reminder();
         }
         self.p.xp_total += xp;
         *self.p.xp_by_day.entry(t).or_insert(0) += xp;
@@ -1206,6 +1301,7 @@ impl App {
     fn paint_toast(&mut self, ctx: &egui::Context, now: f64) {
         self.paywall_window(ctx, now);
         self.tip_window(ctx, now);
+        self.placement_window(ctx);
         let Some((text, t0)) = self.toast.clone() else { return };
         let age = now - t0;
         if age > 3.0 {
@@ -2229,9 +2325,32 @@ impl App {
     }
 
     /// Books (or cancels) the daily reminders to match the saved settings.
+    /// The reminder messages, with the learner's own numbers where they help
+    /// (one message is shown per day, in turn).
+    fn reminder_messages(&self) -> Vec<String> {
+        let mut m: Vec<String> = notify::MESSAGES.iter().map(|s| s.to_string()).collect();
+        // what will be due by tomorrow: words and sentences
+        let t = today() + 1;
+        let words = UNITS
+            .iter()
+            .enumerate()
+            .flat_map(|(u, unit)| (0..unit.words.len()).map(move |i| (u, i)))
+            .filter(|&(u, i)| self.p.word_learned(u, i) && self.p.stat(u, i).map(|s| s.due <= t).unwrap_or(true))
+            .count();
+        let sentences = self.p.sstats.values().filter(|s| s.due <= t).count();
+        if words + sentences > 0 && m.len() > 2 {
+            m[2] = format!("복습할 단어·문장 {}개가 기다리고 있어요", words + sentences);
+        }
+        let streak = self.p.streak_now();
+        if streak >= 2 && m.len() > 4 {
+            m[4] = format!("연속 학습 {}일째예요. 오늘도 이어 가 볼까요?", streak);
+        }
+        m
+    }
+
     fn sync_reminder(&self) {
         if self.p.reminder_on {
-            notify::schedule(self.p.reminder_min, self.p.last_day == today());
+            notify::schedule_messages(self.p.reminder_min, &self.reminder_messages(), self.p.last_day == today());
         } else {
             notify::cancel();
         }
@@ -3107,6 +3226,10 @@ impl App {
                             }
                         }
                     });
+                    ui.add_space(4.0);
+                    if outline_button(ui, "실력 테스트로 정하기 (12문제)", vec2(col_w, 46.0), PRIMARY).clicked() {
+                        self.start(LessonKind::Placement, now);
+                    }
                     ui.add_space(6.0);
                     ui.label(RichText::new("화면 밝기").font(font(14.0)).color(muted()));
                     ui.horizontal(|ui| {
@@ -3255,6 +3378,18 @@ impl App {
                         }
                         ui.add_space(6.0);
                     }
+                    // not sure: a short test decides
+                    if outline_button(ui, "잘 모르겠어요 · 실력 테스트(12문제)", vec2(w, 48.0), PRIMARY).clicked() {
+                        if self.welcome_gender == 0 {
+                            self.welcome_test_hint = true;
+                        } else {
+                            self.p.gender = self.welcome_gender;
+                            self.start(LessonKind::Placement, 0.0);
+                        }
+                    }
+                    if self.welcome_test_hint && self.welcome_gender == 0 {
+                        ui.label(RichText::new("먼저 위에서 말투를 골라 주세요").font(font(14.0)).color(RED));
+                    }
                     ui.add_space(12.0);
                     card_frame().show(ui, |ui| {
                         ui.set_width(w - 40.0);
@@ -3333,6 +3468,7 @@ impl App {
                     LessonKind::Digits => ("숫자".to_string(), PRIMARY),
                     LessonKind::ToneEar => ("성조".to_string(), PRIMARY),
                     LessonKind::Dialogue | LessonKind::Scene { .. } => ("대화".to_string(), PRIMARY),
+                    LessonKind::Placement => ("테스트".to_string(), PRIMARY),
                     _ => (format!("{}", run.missed.len()), if run.missed.is_empty() { muted() } else { RED }),
                 };
                 paint_note(p, hc, 26.0, c);
@@ -3626,6 +3762,14 @@ impl App {
             }
         };
         run.feedback = Some(ok);
+        if !run.queue[run.pos].1 {
+            run.results.push(ok);
+        }
+        if run.kind == LessonKind::Placement {
+            // a test, not practice: no notebook, no second try, no memory records
+            self.audio.effect(ok);
+            return;
+        }
         // Remember how each practised word went (a skip counts as "not known yet").
         let words = run.ex().words.clone();
         for w in words {
@@ -4206,6 +4350,12 @@ impl App {
                             let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
                             ui.painter().galley(r.min, g, ORANGE);
                         });
+                        if self.rest_used {
+                            ui.add_space(2.0);
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new("어제는 쉬었지만, 이번 주 쉬는 날로 연속 기록을 지켰어요").font(font(14.0)).color(muted()));
+                            });
+                        }
                     }
                     if s.graduated > 0 {
                         ui.add_space(8.0);

@@ -246,6 +246,8 @@ pub enum LessonKind {
     Signs,
     /// Alphabet tab: Thai digits.
     Digits,
+    /// Placement test: four questions from each course level (기초, 초급, 중급), easiest first.
+    Placement,
     /// A conversation scene (index into data::SCENES), played turn by turn.
     Scene { n: usize },
     /// Alphabet tab: tone ear training. Words that a Korean ear hears as the same (same Hangul spelling)
@@ -1157,6 +1159,56 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 });
             }
         }
+        LessonKind::Placement => {
+            let levels = crate::data::LEVELS;
+            for (b, lv) in levels.iter().enumerate() {
+                let end = levels.get(b + 1).map(|l| l.0).unwrap_or(UNITS.len());
+                let units: Vec<usize> = (lv.0..end).collect();
+                for q in 0..4 {
+                    let u = units[rng.below(units.len())];
+                    let unit = &UNITS[u];
+                    // two word questions, then two sentence questions per level
+                    let (th, pron, right, others): (String, String, String, Vec<String>) = if q < 2 {
+                        let i = rng.below(unit.words.len());
+                        let w = &unit.words[i];
+                        let o = units.iter().flat_map(|&x| UNITS[x].words.iter().map(|w| w.ko.to_string())).collect();
+                        (w.th.to_string(), w.pron.to_string(), w.ko.to_string(), o)
+                    } else {
+                        let i = rng.below(unit.sentences.len());
+                        let st = &unit.sentences[i];
+                        let o = units.iter().flat_map(|&x| UNITS[x].sentences.iter().map(|s| s.korean())).collect();
+                        (sentence_thai(st, ctx.female), sentence_pron(st, ctx.female), st.korean(), o)
+                    };
+                    let mut wrong: Vec<String> = others.into_iter().filter(|o| o != &right).collect();
+                    rng.shuffle(&mut wrong);
+                    wrong.dedup();
+                    let mut opts = vec![right.clone()];
+                    for o in wrong {
+                        if !opts.contains(&o) {
+                            opts.push(o);
+                        }
+                        if opts.len() == 4 {
+                            break;
+                        }
+                    }
+                    rng.shuffle(&mut opts);
+                    let correct = opts.iter().position(|o| o == &right).unwrap_or(0);
+                    out.push(Exercise {
+                        badge: "실력 테스트",
+                        title: format!("{}/12 · 무슨 뜻일까요? 모르면 건너뛰기", b * 4 + q + 1),
+                        prompt_thai: Some(Prompt { th: th.clone(), pron, tones: String::new() }),
+                        prompt_ko: None,
+                        speak: Some(th.clone()),
+                        listen_only: false,
+                        body: Body::Choice { options: opts.iter().map(|o| Card::ko(o)).collect(), correct },
+                        solution: format!("{} = {}", th, right),
+                        solution_speak: None,
+                        words: vec![],
+                        sentence: None,
+                    });
+                }
+            }
+        }
         LessonKind::Scene { n } => {
             use crate::data::{Cue, SCENES};
             let scene = &SCENES[n.min(SCENES.len() - 1)];
@@ -1361,7 +1413,7 @@ pub fn selftest(check_audio: bool) -> Result<String, String> {
             check_ex(&ex, seed % 2 == 0)?;
             n += 1;
         }
-        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Dialogue] {
+        for kind in [LessonKind::Letters, LessonKind::Vowels, LessonKind::Spelling, LessonKind::ConsonantClass, LessonKind::ToneRules, LessonKind::Finals, LessonKind::Reading, LessonKind::SentenceReading, LessonKind::Signs, LessonKind::Digits, LessonKind::ToneEar, LessonKind::Dialogue, LessonKind::Placement] {
             for focus_set in [&[][..], &focus[..]] {
                 let es = build(kind, &mut rng, &Ctx { tts: true, female: false, focus: focus_set, mistakes: &[], done: &[9; 64], sentences: &[] });
                 if es.len() < 8 {

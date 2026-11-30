@@ -41,6 +41,11 @@ pub fn schedule(minutes: u32, skip_today: bool) {
     imp::schedule(minutes, TITLE, &MESSAGES.join("\n"), skip_today);
 }
 
+/// Like `schedule`, with the app's own messages (e.g. today's review count) instead of the fixed ones.
+pub fn schedule_messages(minutes: u32, messages: &[String], skip_today: bool) {
+    imp::schedule(minutes, TITLE, &messages.join("\n"), skip_today);
+}
+
 pub fn cancel() {
     imp::cancel();
 }
