@@ -87,6 +87,8 @@ pub struct Progress {
     pub extra_day: i32,
     /// Week (day / 7) in which a missed day was last forgiven: one rest day a week keeps the streak.
     pub rest_week: i32,
+    /// Answers to "which tone is this?" questions, by tone name: (right, wrong).
+    pub tone_stats: BTreeMap<String, (u32, u32)>,
 }
 
 /// One entry of the mistake notebook: a word or a sentence answered wrongly.
@@ -144,6 +146,7 @@ impl Default for Progress {
             lesson_day: 0,
             extra_day: 0,
             rest_week: -1,
+            tone_stats: BTreeMap::new(),
         }
     }
 }
@@ -689,6 +692,26 @@ impl App {
                         for k in ["0-1", "0-4", "1-2", "2-7", "3-0"] {
                             app.p.starred.push(k.to_string());
                         }
+                    }
+                }
+                "profile-demo" => {
+                    app.tab = Tab::Profile;
+                    for u in 0..5 {
+                        app.p.done[u] = 5;
+                    }
+                    app.p.done[5] = 2;
+                    let t = today();
+                    for (k, xp) in [(0, 25), (1, 10), (2, 30), (4, 20), (5, 15), (8, 40), (9, 20), (12, 5)] {
+                        app.p.xp_by_day.insert(t - k, xp);
+                    }
+                    for u in 0..5 {
+                        for i in 0..15 {
+                            let level = ((u * 7 + i * 3) % 6) as u8 / if u > 2 { 2 } else { 1 };
+                            app.p.stats.insert(wkey(u, i), WordStat { level, due: t + 1, right: 3, wrong: 1 });
+                        }
+                    }
+                    for (name, r, w) in [("평성", 9, 1), ("저성", 6, 3), ("하강", 4, 5), ("고성", 7, 2), ("상승", 5, 2)] {
+                        app.p.tone_stats.insert(name.to_string(), (r, w));
                     }
                 }
                 "placement-result" => {
@@ -3138,6 +3161,12 @@ impl App {
                         }
                     });
                     ui.add_space(14.0);
+                    self.calendar_card(ui, col_w);
+                    ui.add_space(14.0);
+                    self.unit_memory_card(ui, col_w);
+                    ui.add_space(14.0);
+                    self.tone_card_profile(ui, col_w, now);
+                    ui.add_space(14.0);
                     // daily goal
                     ui.label(RichText::new("하루 목표").font(bold(20.0)));
                     ui.horizontal(|ui| {
@@ -3295,6 +3324,124 @@ impl App {
                 });
             });
         });
+    }
+
+    /// The last five weeks (Sunday to Saturday, ending this week): the days studied are filled in.
+    fn calendar_card(&self, ui: &mut Ui, col_w: f32) {
+        let today_d = chrono::Local::now().date_naive();
+        let t = today_d.num_days_from_ce();
+        let end = t + (6 - today_d.weekday().num_days_from_sunday() as i32); // this Saturday
+        let start = end - 34;
+        let studied = (start..=t).filter(|d| self.p.xp_by_day.get(d).copied().unwrap_or(0) > 0).count();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("최근 5주 학습").font(bold(20.0)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(format!("{}일 공부했어요", studied)).font(font(14.0)).color(muted()));
+            });
+        });
+        card_frame().show(ui, |ui| {
+            ui.set_width(col_w - 40.0);
+            let w = col_w - 40.0;
+            let cell = w / 7.0;
+            let ch = cell.min(44.0);
+            let (r, _) = ui.allocate_exact_size(vec2(w, 24.0 + 5.0 * ch), Sense::hover());
+            let p = ui.painter();
+            for (k, n) in ["일", "월", "화", "수", "목", "금", "토"].iter().enumerate() {
+                p.text(Pos2::new(r.left() + cell * (k as f32 + 0.5), r.top() + 10.0), Align2::CENTER_CENTER, *n, font(12.0), muted());
+            }
+            for idx in 0..35 {
+                let day = start + idx;
+                let (col, row) = ((idx % 7) as f32, (idx / 7) as f32);
+                let c = Pos2::new(r.left() + cell * (col + 0.5), r.top() + 24.0 + ch * (row + 0.5));
+                let date = chrono::NaiveDate::from_num_days_from_ce_opt(day);
+                let label = date.map(|d| if d.day() == 1 { format!("{}/1", d.month()) } else { d.day().to_string() }).unwrap_or_default();
+                let xp = self.p.xp_by_day.get(&day).copied().unwrap_or(0);
+                let rad = (ch * 0.4).min(17.0);
+                if xp > 0 {
+                    p.circle_filled(c, rad, if xp >= self.p.daily_goal { PRIMARY } else { lighten(PRIMARY, 0.6) });
+                }
+                if day == t {
+                    p.circle_stroke(c, rad + 2.0, Stroke::new(2.0, fg()));
+                }
+                let tc = if day > t { faint() } else if xp >= self.p.daily_goal { WHITE } else if xp > 0 { ink(PRIMARY, 0.8) } else { muted() };
+                p.text(c, Align2::CENTER_CENTER, label, font(if day > t { 12.0 } else { 13.0 }), tc);
+            }
+        });
+        ui.label(RichText::new("진한 동그라미는 하루 목표를 채운 날이에요").font(font(12.0)).color(muted()));
+    }
+
+    /// How well the words of each started unit are remembered (average memory level of its learned words).
+    fn unit_memory_card(&self, ui: &mut Ui, col_w: f32) {
+        let rows: Vec<(usize, f32, usize)> = UNITS
+            .iter()
+            .enumerate()
+            .filter_map(|(u, unit)| {
+                let learned: Vec<usize> = (0..unit.words.len()).filter(|&i| self.p.word_learned(u, i)).collect();
+                if learned.is_empty() {
+                    return None;
+                }
+                let max = (INTERVALS.len() - 1) as f32;
+                let sum: f32 = learned.iter().map(|&i| self.p.stat(u, i).map(|s| s.level as f32).unwrap_or(0.0) / max).sum();
+                Some((u, sum / learned.len() as f32, learned.len()))
+            })
+            .collect();
+        ui.label(RichText::new("단원별 기억").font(bold(20.0)));
+        if rows.is_empty() {
+            ui.label(RichText::new("레슨을 끝내면 단원마다 단어를 얼마나 기억하는지 보여 드려요").font(font(14.0)).color(muted()));
+            return;
+        }
+        card_frame().show(ui, |ui| {
+            ui.set_width(col_w - 40.0);
+            let w = col_w - 40.0;
+            for (u, frac, n) in rows {
+                let (r, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+                let p = ui.painter();
+                let name_w = (w * 0.42).min(200.0);
+                let g = p.layout(format!("{}. {}", u + 1, UNITS[u].title), font(14.0), fg(), name_w - 6.0);
+                p.galley(Pos2::new(r.left(), r.center().y - g.size().y / 2.0), g, fg());
+                let bar = Rect::from_min_max(Pos2::new(r.left() + name_w, r.center().y - 5.0), Pos2::new(r.right() - 64.0, r.center().y + 5.0));
+                let c = if frac >= 0.5 { GREEN } else if frac >= 0.2 { PRIMARY } else { ORANGE };
+                progress_bar(p, bar, frac.max(0.03), c);
+                p.text(Pos2::new(r.right(), r.center().y), Align2::RIGHT_CENTER, format!("{}% · {}개", (frac * 100.0).round(), n), font(12.0), muted());
+            }
+        });
+        ui.label(RichText::new("복습할 때마다 맞히면 올라가요. 오래 안 보면 다시 나와요").font(font(12.0)).color(muted()));
+    }
+
+    /// Right answers per tone in tone questions, and a shortcut to practise the weakest.
+    fn tone_card_profile(&mut self, ui: &mut Ui, col_w: f32, now: f64) {
+        ui.label(RichText::new("성조별 정답률").font(bold(20.0)));
+        let total: u32 = self.p.tone_stats.values().map(|(a, b)| a + b).sum();
+        if total < 5 {
+            ui.label(RichText::new("성조 문제를 몇 번 더 풀면 어떤 성조를 자주 틀리는지 알려 드려요").font(font(14.0)).color(muted()));
+            return;
+        }
+        let mut weakest: Option<(&str, f32)> = None;
+        card_frame().show(ui, |ui| {
+            ui.set_width(col_w - 40.0);
+            let w = col_w - 40.0;
+            for t in crate::data::TONES {
+                let (right, wrong) = self.p.tone_stats.get(t.name).copied().unwrap_or((0, 0));
+                let n = right + wrong;
+                let frac = if n > 0 { right as f32 / n as f32 } else { 0.0 };
+                if n >= 3 && weakest.map(|w| frac < w.1).unwrap_or(true) {
+                    weakest = Some((t.name, frac));
+                }
+                let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+                let p = ui.painter();
+                p.text(Pos2::new(r.left(), r.center().y), Align2::LEFT_CENTER, format!("{} {}", t.mark, t.name), bold(15.0), fg());
+                let bar = Rect::from_min_max(Pos2::new(r.left() + 84.0, r.center().y - 5.0), Pos2::new(r.right() - 64.0, r.center().y + 5.0));
+                progress_bar(p, bar, frac.max(0.03), if n == 0 { locked() } else if frac >= 0.8 { GREEN } else { TONE });
+                let label = if n == 0 { "-".to_string() } else { format!("{}% · {}번", (frac * 100.0).round(), n) };
+                p.text(Pos2::new(r.right(), r.center().y), Align2::RIGHT_CENTER, label, font(12.0), muted());
+            }
+        });
+        if let Some((name, frac)) = weakest.filter(|w| w.1 < 0.8) {
+            ui.label(RichText::new(format!("{}을(를) 자주 틀려요 ({}%). 귀로 구별하는 연습을 해 볼까요?", name, (frac * 100.0).round())).font(font(14.0)).color(muted()));
+            if outline_button(ui, "성조 듣기 훈련 하기", vec2(col_w.min(320.0), 46.0), PRIMARY).clicked() {
+                self.start(LessonKind::ToneEar, now);
+            }
+        }
     }
 
     /// Close the app (progress is saved on the way out).
@@ -3764,6 +3911,19 @@ impl App {
         run.feedback = Some(ok);
         if !run.queue[run.pos].1 {
             run.results.push(ok);
+            // "which tone is this?" questions: remember how each tone goes, for the profile
+            if let Body::Choice { options, correct } = &run.ex().body {
+                if let Some(card) = options.get(*correct).filter(|c| !c.thai) {
+                    if let Some(tone) = crate::data::TONES.iter().find(|t| card.main == format!("{}  {}", t.mark, t.name)) {
+                        let e = self.p.tone_stats.entry(tone.name.to_string()).or_insert((0, 0));
+                        if ok {
+                            e.0 += 1;
+                        } else {
+                            e.1 += 1;
+                        }
+                    }
+                }
+            }
         }
         if run.kind == LessonKind::Placement {
             // a test, not practice: no notebook, no second try, no memory records
