@@ -1,6 +1,6 @@
 # 원어민 검수 의뢰 방법
 
-앱의 모든 태국어(단어 525, 문장 387, 보조 단어 63, 글자·모음·받침·성조 규칙·표지판·숫자, 표 1,110줄)를 태국어 원어민(또는 태국어 교사)이 검토하도록 맡기는 방법이다.
+앱의 모든 태국어(단어 525, 문장 387, 보조 단어 63, 글자·모음·받침·성조 규칙·표지판·숫자, 표 1,228줄)를 태국어 원어민(또는 태국어 교사)이 검토하도록 맡기는 방법이다.
 
 ## 보낼 파일
 1. `docs/review/sawasdee-review.csv` — 검수 표(엑셀·구글 시트에서 열림). 한글이 깨지면 UTF-8로 열기.
@@ -30,10 +30,10 @@
 - 칸 채우는 법: "맞음?" 칸에 O 또는 X, X이면 "수정 제안"에 올바른 표현, 필요하면 "메모"
 
 ## 의뢰 문구 예시 (한국어)
-> 안녕하세요. 한국인이 태국어를 배우는 앱을 만들고 있습니다. 앱에 들어갈 태국어 단어·문장 약 1,100줄을 태국어 원어민이 확인해 주실 분을 찾고 있습니다. 첨부한 표(엑셀)의 각 줄에서 ① 태국어가 자연스럽고 맞는지 ② 성조 표시가 맞는지 ③ 한글 발음 표기가 적절한지 ④ 한국어 뜻이 맞는지를 확인하고, 틀린 곳은 올바른 표현을 적어 주시면 됩니다. 필요하면 음성 샘플(mp3)도 함께 들어 보시면 됩니다. 예상 작업 시간은 [   ]시간이고 사례는 [   ]입니다.
+> 안녕하세요. 한국인이 태국어를 배우는 앱을 만들고 있습니다. 앱에 들어갈 태국어 단어·문장 약 1,230줄을 태국어 원어민이 확인해 주실 분을 찾고 있습니다. 첨부한 표(엑셀)의 각 줄에서 ① 태국어가 자연스럽고 맞는지 ② 성조 표시가 맞는지 ③ 한글 발음 표기가 적절한지 ④ 한국어 뜻이 맞는지를 확인하고, 틀린 곳은 올바른 표현을 적어 주시면 됩니다. 필요하면 음성 샘플(mp3)도 함께 들어 보시면 됩니다. 예상 작업 시간은 [   ]시간이고 사례는 [   ]입니다.
 
 ## Request text (English, for a Thai speaker)
-> Hello! I'm building a Thai-learning app for Korean speakers. I need a native Thai speaker to review about 1,100 rows of Thai vocabulary, sentences and letter data in the attached spreadsheet. For each row please check: (1) is the Thai correct and natural, (2) are the tone marks right, (3) is the Hangul pronunciation a reasonable approximation for Korean learners, and (4) is the Korean meaning right. Mark O or X in the "Correct?" column and write the right version in "Correction". The rows marked "Author unsure" matter most. The audio samples (AI-generated voice) are optional to check. Estimated time: [   ] hours. Payment: [   ].
+> Hello! I'm building a Thai-learning app for Korean speakers. I need a native Thai speaker to review about 1,230 rows of Thai vocabulary, sentences and letter data in the attached spreadsheet. For each row please check: (1) is the Thai correct and natural, (2) are the tone marks right, (3) is the Hangul pronunciation a reasonable approximation for Korean learners, and (4) is the Korean meaning right. Mark O or X in the "Correct?" column and write the right version in "Correction". The rows marked "Author unsure" matter most. The audio samples (AI-generated voice) are optional to check. Estimated time: [   ] hours. Payment: [   ].
 
 ## 검수자를 찾는 곳 (직접 알아봐야 함)
 - 프리랜서·과외 중개 서비스(언어 교환·튜터링 플랫폼, 재능 마켓)

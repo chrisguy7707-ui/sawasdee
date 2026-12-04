@@ -738,6 +738,12 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 let k = if k == ToKorean && u.sentences[sent].ko.len() < 2 { Build } else { k };
                 out.push(make(rng, k, unit, word, sent, &pool, ctx));
             }
+            // the unit review ends with the unit's own conversation, turn by turn
+            if lesson == crate::data::LESSONS_PER_UNIT - 1 {
+                if let Some(sn) = crate::data::SCENES.iter().position(|sc| sc.unit == Some(unit)) {
+                    out.extend(scene_exercises(sn, rng, ctx));
+                }
+            }
         }
         LessonKind::Letters => {
             // Every letter still in use (the two obsolete ones are left out).
@@ -1425,58 +1431,7 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
                 }
             }
         }
-        LessonKind::Scene { n } => {
-            use crate::data::{Cue, SCENES};
-            let scene = &SCENES[n.min(SCENES.len() - 1)];
-            let line = |(u, i): (usize, usize)| {
-                let s = &UNITS[u].sentences[i];
-                (sentence_thai(s, ctx.female), sentence_pron(s, ctx.female), sentence_tones(s, ctx.female))
-            };
-            let total = scene.turns.len();
-            for (k, (cue, ans)) in scene.turns.iter().enumerate() {
-                let right = line(*ans);
-                // wrong choices: other lines of this scene first (right words, wrong moment), then the same unit
-                let mut wrong: Vec<(String, String, String)> = Vec::new();
-                let mut pool: Vec<(usize, usize)> = scene.turns.iter().map(|t| t.1).filter(|a| a != ans).collect();
-                rng.shuffle(&mut pool);
-                let mut more: Vec<(usize, usize)> = (0..UNITS[ans.0].sentences.len()).map(|i| (ans.0, i)).filter(|a| a != ans).collect();
-                rng.shuffle(&mut more);
-                for a in pool.into_iter().take(2).chain(more) {
-                    let l = line(a);
-                    if l.0 != right.0 && !wrong.iter().any(|w| w.0 == l.0) {
-                        wrong.push(l);
-                    }
-                    if wrong.len() == 3 {
-                        break;
-                    }
-                }
-                let mut opts = vec![right.clone()];
-                opts.extend(wrong);
-                rng.shuffle(&mut opts);
-                let correct = opts.iter().position(|o| o.0 == right.0).unwrap_or(0);
-                let (title, prompt_thai, speak) = match cue {
-                    Cue::Say(text) => (format!("{}/{} · {}", k + 1, total, text), None, None),
-                    Cue::Hear(u, i) => {
-                        let (th, pron, tones) = line((*u, *i));
-                        (format!("{}/{} · 상대의 말에 뭐라고 할까요?", k + 1, total), Some(Prompt { th: th.clone(), pron, tones }), Some(th))
-                    }
-                };
-                let r = &UNITS[ans.0].sentences[ans.1];
-                out.push(Exercise {
-                    badge: "대화 장면",
-                    title,
-                    prompt_thai,
-                    prompt_ko: None,
-                    speak,
-                    listen_only: false,
-                    body: Body::Choice { options: opts.iter().map(|o| Card::thai(&o.0, &o.1, &o.2)).collect(), correct },
-                    solution: format!("{} · {} = {}", right.0, right.1, r.korean()),
-                    solution_speak: Some(right.0.clone()),
-                    words: vec![],
-                    sentence: Some(*ans),
-                });
-            }
-        }
+        LessonKind::Scene { n } => out.extend(scene_exercises(n, rng, ctx)),
         LessonKind::Dialogue => {
             let mut open = crate::data::dialogues_open(ctx.done);
             rng.shuffle(&mut open);
@@ -1581,6 +1536,62 @@ pub fn build(kind: LessonKind, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
             rng.shuffle(&mut out[..n - tail]);
         }
     }
+    out
+}
+
+/// The turns of a conversation scene as exercises (also played at the end of a unit's review lesson).
+fn scene_exercises(n: usize, rng: &mut Rng, ctx: &Ctx) -> Vec<Exercise> {
+    let mut out = Vec::new();
+        use crate::data::{Cue, SCENES};
+        let scene = &SCENES[n.min(SCENES.len() - 1)];
+        let line = |(u, i): (usize, usize)| {
+            let s = &UNITS[u].sentences[i];
+            (sentence_thai(s, ctx.female), sentence_pron(s, ctx.female), sentence_tones(s, ctx.female))
+        };
+        let total = scene.turns.len();
+        for (k, (cue, ans)) in scene.turns.iter().enumerate() {
+            let right = line(*ans);
+            // wrong choices: other lines of this scene first (right words, wrong moment), then the same unit
+            let mut wrong: Vec<(String, String, String)> = Vec::new();
+            let mut pool: Vec<(usize, usize)> = scene.turns.iter().map(|t| t.1).filter(|a| a != ans).collect();
+            rng.shuffle(&mut pool);
+            let mut more: Vec<(usize, usize)> = (0..UNITS[ans.0].sentences.len()).map(|i| (ans.0, i)).filter(|a| a != ans).collect();
+            rng.shuffle(&mut more);
+            for a in pool.into_iter().take(2).chain(more) {
+                let l = line(a);
+                if l.0 != right.0 && !wrong.iter().any(|w| w.0 == l.0) {
+                    wrong.push(l);
+                }
+                if wrong.len() == 3 {
+                    break;
+                }
+            }
+            let mut opts = vec![right.clone()];
+            opts.extend(wrong);
+            rng.shuffle(&mut opts);
+            let correct = opts.iter().position(|o| o.0 == right.0).unwrap_or(0);
+            let (title, prompt_thai, speak) = match cue {
+                Cue::Say(text) => (format!("{}/{} · {}", k + 1, total, text), None, None),
+                Cue::Hear(u, i) => {
+                    let (th, pron, tones) = line((*u, *i));
+                    (format!("{}/{} · 상대의 말에 뭐라고 할까요?", k + 1, total), Some(Prompt { th: th.clone(), pron, tones }), Some(th))
+                }
+            };
+            let r = &UNITS[ans.0].sentences[ans.1];
+            out.push(Exercise {
+                badge: "대화 장면",
+                title,
+                prompt_thai,
+                prompt_ko: None,
+                speak,
+                listen_only: false,
+                body: Body::Choice { options: opts.iter().map(|o| Card::thai(&o.0, &o.1, &o.2)).collect(), correct },
+                solution: format!("{} · {} = {}", right.0, right.1, r.korean()),
+                solution_speak: Some(right.0.clone()),
+                words: vec![],
+                sentence: Some(*ans),
+            });
+        }
     out
 }
 
