@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: back up only the learning progress file (Google's own backup; the app sends nothing). -->
+<full-backup-content>
+    <include domain="file" path="sawasdee_progress.ron" />
+</full-backup-content>
