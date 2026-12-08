@@ -89,6 +89,10 @@ pub struct Progress {
     pub rest_week: i32,
     /// Answers to "which tone is this?" questions, by tone name: (right, wrong).
     pub tone_stats: BTreeMap<String, (u32, u32)>,
+    /// Google Play build before purchase: units from here on count as not studied, even when a level skip
+    /// marked them done, so their words and sentences stay out of reviews and the word list. Not saved.
+    #[serde(skip)]
+    pub locked_from: Option<usize>,
 }
 
 /// One entry of the mistake notebook: a word or a sentence answered wrongly.
@@ -147,6 +151,7 @@ impl Default for Progress {
             extra_day: 0,
             rest_week: -1,
             tone_stats: BTreeMap::new(),
+            locked_from: None,
         }
     }
 }
@@ -201,7 +206,7 @@ impl Progress {
     }
 
     fn word_learned(&self, unit: usize, word: usize) -> bool {
-        (self.done[unit] as usize) > word / 5
+        self.locked_from.map(|l| unit < l).unwrap_or(true) && (self.done[unit] as usize) > word / 5
     }
 
     /// Start at a later level: earlier units count as done (moves forward only).
@@ -269,7 +274,7 @@ impl Progress {
             .filter_map(|(k, s)| {
                 let (a, b) = k.split_once('-')?;
                 let (u, si) = (a.parse::<usize>().ok()?, b.parse::<usize>().ok()?);
-                (u < UNITS.len() && si < UNITS[u].sentences.len()).then_some(((s.level, -(s.wrong as i64)), (u, si)))
+                (u < UNITS.len() && si < UNITS[u].sentences.len() && self.locked_from.map(|l| u < l).unwrap_or(true)).then_some(((s.level, -(s.wrong as i64)), (u, si)))
             })
             .collect();
         list.sort_by_key(|(k, _)| *k);
@@ -852,6 +857,7 @@ impl App {
 
     /// Asks the Java side about the purchase twice a second (cheap) and shows its messages.
     fn poll_billing(&mut self, ctx: &egui::Context, now: f64) {
+        self.p.locked_from = if notify::paywall_enabled() && !self.owned && (!self.demo || self.paywall_demo) { Some(FREE_UNITS) } else { None };
         if !notify::paywall_enabled() || self.paywall_demo || now - self.buy_poll < 0.5 {
             return;
         }
@@ -926,7 +932,9 @@ impl App {
         };
         let mistakes = self.p.notebook_order();
         let due_s = if kind == LessonKind::Practice { self.p.due_sentences() } else { Vec::new() };
-        let ctx = lesson::Ctx { tts: self.audio.available(), female: self.p.female(), focus: &focus, mistakes: &mistakes, done: &self.p.done, sentences: &due_s };
+        // locked units count as not reached (dialogues and practice only use what is open)
+        let done: Vec<u8> = self.p.done.iter().enumerate().map(|(u, d)| if self.p.locked_from.map(|l| u >= l).unwrap_or(false) { 0 } else { *d }).collect();
+        let ctx = lesson::Ctx { tts: self.audio.available(), female: self.p.female(), focus: &focus, mistakes: &mistakes, done: &done, sentences: &due_s };
         lesson::build(kind, &mut self.rng, &ctx)
     }
 
@@ -2876,6 +2884,23 @@ impl App {
         resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
     }
 
+    /// A scene chip; a locked one (Google Play build before purchase) is greyed with a small lock.
+    fn scene_chip(ui: &mut Ui, label: &str, locked: bool) -> bool {
+        let g = ui.painter().layout_no_wrap(label.to_string(), font(14.0), fg());
+        let extra = if locked { 22.0 } else { 0.0 };
+        let (r, resp) = ui.allocate_exact_size(vec2((g.size().x + 24.0 + extra).max(40.0), 36.0), Sense::click());
+        let p = ui.painter();
+        let rr = CornerRadius::same(10);
+        p.rect_filled(r, rr, if resp.hovered() { hover() } else { surface() });
+        p.rect_stroke(r, rr, Stroke::new(1.2, border()), StrokeKind::Inside);
+        let tc = if locked { faint() } else { fg() };
+        p.text(Pos2::new(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, label, font(14.0), tc);
+        if locked {
+            paint_lock(p, Pos2::new(r.right() - 16.0, r.center().y), 13.0, faint());
+        }
+        resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    }
+
     fn word_list(&mut self, ui: &mut Ui, col_w: f32, now: f64) {
         // filters (chips, not a text box: a phone keyboard cannot type into this app)
         ui.horizontal_wrapped(|ui| {
@@ -3092,17 +3117,34 @@ impl App {
         ui.label(RichText::new("식당·택시·호텔 같은 상황을 처음부터 끝까지, 내 차례마다 알맞은 말을 골라요").font(font(14.0)).color(muted()));
         ui.add_space(6.0);
         let mut pick: Option<usize> = None;
+        let locked_of = |app: &Self, n: usize| crate::data::SCENES[n].turns.iter().any(|t| app.paywall_locks((t.1).0));
+        // situations first, then one per unit (folded, there are many)
+        let general: Vec<usize> = (0..crate::data::SCENES.len()).filter(|&n| crate::data::SCENES[n].unit.is_none()).collect();
+        let by_unit: Vec<usize> = (0..crate::data::SCENES.len()).filter(|&n| crate::data::SCENES[n].unit.is_some()).collect();
+        let locks: Vec<bool> = (0..crate::data::SCENES.len()).map(|n| locked_of(self, n)).collect();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for (n, sc) in crate::data::SCENES.iter().enumerate() {
-                if Self::chip(ui, sc.title, false) {
+            for &n in &general {
+                if Self::scene_chip(ui, crate::data::SCENES[n].title, locks[n]) {
                     pick = Some(n);
                 }
             }
         });
+        ui.add_space(6.0);
+        egui::CollapsingHeader::new(RichText::new(format!("단원별 실전 대화 · {}개", by_unit.len())).font(bold(15.0))).id_salt("unit_scenes").show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                for &n in &by_unit {
+                    let sc = &crate::data::SCENES[n];
+                    let label = format!("{}. {}", sc.unit.unwrap_or(0) + 1, sc.title);
+                    if Self::scene_chip(ui, &label, locks[n]) {
+                        pick = Some(n);
+                    }
+                }
+            });
+        });
         if let Some(n) = pick {
-            let locked = crate::data::SCENES[n].turns.iter().any(|t| self.paywall_locks((t.1).0));
-            if locked {
+            if locks[n] {
                 self.show_paywall = true;
             } else {
                 self.start(LessonKind::Scene { n }, now);

@@ -7,17 +7,19 @@
 ## 안드로이드 시험 설치
 [릴리스 페이지](https://github.com/chrisguy7707-ui/sawasdee/releases/latest)에서 `Sawasdee.apk`를 내려받아 설치하세요(안드로이드 8.0 이상, "출처 불명 앱 설치" 허용 필요). 자세한 시험 안내와 설문은 [docs/BETA.md](docs/BETA.md), 바뀐 점은 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-## 들어 있는 것
-- 34개 단원, 단어 510개, 문장 370여 개, 짧은 대화 연습
-- 알파벳 탭: 자음 44자·모음 23개·받침·성조 규칙·읽기 퀴즈
-- 하루 한 번 학습 알림(켜는 경우에만 알림 권한 요청), 학습 기록은 기기 안에만 저장
-- 광고·로그인·통신 없음
+## 들어 있는 것 (0.5.0)
+- 35개 단원, 단어 525개, 문장 701개, 단원마다 실전 대화 장면(대화 장면 43개), 음성 1,879개
+- 듣기 훈련: 성조 듣기, 가격, 시간, 요일·날짜·전화번호, 헷갈리는 말
+- 오늘 할 일, 단어·문장 간격 반복 복습, 오답 노트, 받아쓰기, 실력 테스트, 여행 회화집
+- 알파벳 탭: 자음 44자·모음·받침·성조 규칙·읽기 퀴즈
+- 녹음해서 원어민과 음높이 곡선 비교, 학습 알림, 안드로이드 홈 화면 위젯, 학습 기록 백업
+- 광고·로그인 없음, 학습 기록은 기기 안에만 저장. 구글 플레이판은 단원 1~2 무료 + 한 번 결제(`docs/store/BILLING.md`)
 
 ## 빌드
 | 대상 | 방법 |
 |---|---|
 | 데스크톱 | `cargo run` |
-| 안드로이드 | `sh tools/build_android.sh` (APK와 구글 플레이용 AAB 생성, 서명 키는 직접 준비: [docs/SIGNING.md](docs/SIGNING.md)) |
+| 안드로이드 | `sh tools/build_android.sh` (APK와 AAB 생성, 결제 잠금이 있는 플레이판은 `sh tools/build_android.sh play`, 서명 키는 직접 준비: [docs/SIGNING.md](docs/SIGNING.md)) |
 | 아이폰 | [ios/README.md](ios/README.md) (Xcode, 실기기는 애플 개발자 서명 필요) |
 
 검사: `cargo build && ./target/debug/sawasdee --selftest`, `python3 tools/check_tones.py`(성조·발음 규칙 검증)
