@@ -400,7 +400,7 @@ enum Tab {
     Learn,
     Letters,
     Words,
-    Notebook,
+    Practice,
     Profile,
 }
 
@@ -444,8 +444,6 @@ pub struct App {
     /// Google Play build: the full unlock has been bought (asked from Play at every start)
     owned: bool,
     show_paywall: bool,
-    /// the conversation picker (scenes and short dialogues) is open
-    scene_picker: bool,
     /// the lesson just finished used this week's rest day (said on the summary)
     rest_used: bool,
     welcome_test_hint: bool,
@@ -572,7 +570,6 @@ impl App {
             confirm_exit: false,
             owned: false,
             show_paywall: false,
-            scene_picker: false,
             rest_used: false,
             welcome_test_hint: false,
             placement: None,
@@ -735,7 +732,7 @@ impl App {
                     app.tip_unit = Some((16, true));
                 }
                 "notebook" => {
-                    app.tab = Tab::Notebook;
+                    app.tab = Tab::Practice;
                     app.p.done[0] = 2;
                     for (u, i, sen) in [(0usize, 6usize, false), (0, 3, true), (0, 1, false), (0, 8, false)] {
                         app.p.note_wrong(u, i, sen);
@@ -784,7 +781,7 @@ impl App {
                     for u in 0..3 {
                         app.p.done[u] = 5;
                     }
-                    app.scene_picker = true;
+                    app.tab = Tab::Practice;
                 }
                 "dialogue" => {
                     for u in 0..3 {
@@ -1032,82 +1029,6 @@ impl App {
     }
 
     /// The tip card of a unit: a few grammar and usage points, before the first lesson or from the banner.
-    /// Conversation practice picker: short dialogues, situation scenes, and one scene per unit.
-    fn scene_window(&mut self, ctx: &egui::Context, now: f64) {
-        if !self.scene_picker {
-            return;
-        }
-        let mut close = false;
-        let mut pick: Option<LessonKind> = None;
-        let scenes = crate::data::SCENES;
-        let locks: Vec<bool> = (0..scenes.len()).map(|n| scenes[n].turns.iter().any(|t| self.paywall_locks((t.1).0))).collect();
-        let dialogue_ok = crate::data::dialogues_open(&self.p.done).len() >= 3;
-        let rect = ctx.content_rect();
-        let list_h = (rect.height() - 260.0).clamp(200.0, 520.0);
-        egui::Window::new("scene_picker")
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .fixed_size(vec2(rect.width().min(520.0) - 24.0, 0.0))
-            .show(ctx, |ui| {
-                ui.add_space(4.0);
-                ui.label(RichText::new("대화 연습").font(bold(22.0)));
-                ui.label(RichText::new("상황을 처음부터 끝까지 따라가며, 내 차례마다 알맞은 말을 골라요").font(font(14.0)).color(muted()));
-                ui.add_space(8.0);
-                egui::ScrollArea::vertical().max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
-                    if dialogue_ok {
-                        if outline_button(ui, "짧은 대화 · 배운 문장으로 한 번씩 주고받기", vec2(ui.available_width(), 44.0), PRIMARY).clicked() {
-                            pick = Some(LessonKind::Dialogue);
-                        }
-                        ui.add_space(10.0);
-                    }
-                    ui.label(RichText::new("상황별 대화").font(bold(16.0)));
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                        for n in (0..scenes.len()).filter(|&n| scenes[n].unit.is_none()) {
-                            if Self::scene_chip(ui, scenes[n].title, locks[n]) {
-                                pick = Some(LessonKind::Scene { n });
-                            }
-                        }
-                    });
-                    ui.add_space(12.0);
-                    let by_unit: Vec<usize> = (0..scenes.len()).filter(|&n| scenes[n].unit.is_some()).collect();
-                    ui.label(RichText::new(format!("단원별 실전 대화 · {}개", by_unit.len())).font(bold(16.0)));
-                    ui.label(RichText::new("단원 복습 레슨 끝에도 나와요").font(font(13.0)).color(muted()));
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                        for &n in &by_unit {
-                            let label = format!("{}. {}", scenes[n].unit.unwrap_or(0) + 1, scenes[n].title);
-                            if Self::scene_chip(ui, &label, locks[n]) {
-                                pick = Some(LessonKind::Scene { n });
-                            }
-                        }
-                    });
-                });
-                ui.add_space(10.0);
-                if outline_button(ui, "닫기", vec2(ui.available_width(), 46.0), fg()).clicked() {
-                    close = true;
-                }
-            });
-        if close {
-            self.scene_picker = false;
-        }
-        if let Some(kind) = pick {
-            if let LessonKind::Scene { n } = kind {
-                if locks[n] {
-                    self.scene_picker = false;
-                    self.show_paywall = true;
-                    return;
-                }
-            }
-            self.scene_picker = false;
-            self.start(kind, now);
-        }
-    }
-
     fn tip_window(&mut self, ctx: &egui::Context, now: f64) {
         let Some((u, then_start)) = self.tip_unit else { return };
         let mut close = false;
@@ -1429,7 +1350,6 @@ impl App {
     fn paint_toast(&mut self, ctx: &egui::Context, now: f64) {
         self.paywall_window(ctx, now);
         self.tip_window(ctx, now);
-        self.scene_window(ctx, now);
         self.placement_window(ctx);
         let Some((text, t0)) = self.toast.clone() else { return };
         let age = now - t0;
@@ -1467,7 +1387,7 @@ impl App {
             .show(ui, |ui| {
                 let full = ui.max_rect();
                 ui.painter().line_segment([full.left_top(), full.right_top()], Stroke::new(1.0, border()));
-                let tabs = [(Tab::Learn, "학습"), (Tab::Letters, "알파벳"), (Tab::Words, "단어장"), (Tab::Notebook, "오답"), (Tab::Profile, "내 정보")];
+                let tabs = [(Tab::Learn, "학습"), (Tab::Letters, "알파벳"), (Tab::Words, "단어장"), (Tab::Practice, "연습"), (Tab::Profile, "내 정보")];
                 let w = full.width() / tabs.len() as f32;
                 for (k, (tab, label)) in tabs.iter().enumerate() {
                     let r = Rect::from_min_size(Pos2::new(full.left() + w * k as f32, full.top() + 2.0), vec2(w, full.height() - 2.0));
@@ -1487,7 +1407,7 @@ impl App {
                         Tab::Words => {
                             p.text(ic, Align2::CENTER_CENTER, "가", bold(17.0), col);
                         }
-                        Tab::Notebook => paint_note(p, ic, 20.0, if sel { RED } else { col }),
+                        Tab::Practice => paint_headphones(p, ic, 22.0, if sel { BLUE } else { col }),
                         Tab::Profile => {
                             p.circle_filled(ic + vec2(0.0, -4.0), 5.0, col);
                             p.circle_filled(ic + vec2(0.0, 9.0), 8.0, col);
@@ -1583,36 +1503,6 @@ impl App {
             Some(1) => self.start(LessonKind::Practice, now),
             Some(2) => self.start(rec.0, now),
             _ => {}
-        }
-        // the wide layout has its own 대화 연습 card in the side panel
-        if ui.ctx().content_rect().width() > 1050.0 && !self.force_narrow {
-            ui.add_space(4.0);
-            return;
-        }
-        ui.add_space(10.0);
-        let mut open = false;
-        card_frame().inner_margin(Margin::symmetric(14, 4)).show(ui, |ui| {
-            ui.set_width(w - 32.0);
-            let sub = format!("식당·택시·호텔 같은 상황 대화 {}개", crate::data::SCENES.len());
-            let r = ui.horizontal(|ui| {
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
-                let p = ui.painter();
-                if resp.hovered() {
-                    p.rect_filled(rect, CornerRadius::same(10), hover());
-                }
-                p.text(Pos2::new(rect.left() + 2.0, rect.top() + 18.0), Align2::LEFT_CENTER, "대화 연습", bold(16.0), fg());
-                p.text(Pos2::new(rect.left() + 2.0, rect.top() + 39.0), Align2::LEFT_CENTER, &sub, font(13.0), muted());
-                let (cx, cy) = (rect.right() - 12.0, rect.center().y);
-                p.line_segment([Pos2::new(cx - 4.0, cy - 6.0), Pos2::new(cx + 2.0, cy)], Stroke::new(2.0, faint()));
-                p.line_segment([Pos2::new(cx + 2.0, cy), Pos2::new(cx - 4.0, cy + 6.0)], Stroke::new(2.0, faint()));
-                resp
-            });
-            if r.inner.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                open = true;
-            }
-        });
-        if open {
-            self.scene_picker = true;
         }
         ui.add_space(4.0);
     }
@@ -1725,7 +1615,7 @@ impl App {
                 Tab::Learn => self.learn_tab(ui, now),
                 Tab::Letters => self.letters_tab(ui),
                 Tab::Words => self.words_tab(ui, now),
-                Tab::Notebook => self.notebook_tab(ui, now),
+                Tab::Practice => self.practice_tab(ui, now),
                 Tab::Profile => self.profile_tab(ui, now),
             }
         });
@@ -1739,7 +1629,7 @@ impl App {
         p.text(Pos2::new(rect.left() + 62.0, rect.center().y - 12.0), Align2::LEFT_CENTER, "사왓디", bold(28.0), PRIMARY);
         p.text(Pos2::new(rect.left() + 63.0, rect.center().y + 15.0), Align2::LEFT_CENTER, "한국인을 위한 태국어", font(12.0), muted());
         ui.add_space(18.0);
-        let items = [(Tab::Learn, "학습"), (Tab::Letters, "알파벳 학습"), (Tab::Words, "단어장"), (Tab::Notebook, "오답 노트"), (Tab::Profile, "프로필")];
+        let items = [(Tab::Learn, "학습"), (Tab::Letters, "알파벳 학습"), (Tab::Words, "단어장"), (Tab::Practice, "연습"), (Tab::Profile, "프로필")];
         for (tab, label) in items {
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
             let sel = self.tab == tab;
@@ -1762,7 +1652,7 @@ impl App {
                     p.rect_filled(b, CornerRadius::same(4), if sel { BLUE } else { col });
                     p.text(b.center(), Align2::CENTER_CENTER, "가", bold(12.0), WHITE);
                 }
-                Tab::Notebook => paint_note(p, ic, 26.0, if sel { RED } else { col }),
+                Tab::Practice => paint_headphones(p, ic, 26.0, if sel { BLUE } else { col }),
                 Tab::Profile => {
                     let c = if sel { Color32::from_rgb(140, 100, 230) } else { col };
                     p.circle_filled(ic + vec2(0.0, -6.0), 6.5, c);
@@ -1888,7 +1778,7 @@ impl App {
         }
         let tip = ui.interact(note_rect, ui.scope_id().with("note_tip"), Sense::click());
         if tip.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("오답 노트: 틀린 문제 수 (눌러서 열기)").clicked() {
-            self.tab = Tab::Notebook;
+            self.tab = Tab::Practice;
         }
     }
 
@@ -1949,7 +1839,7 @@ impl App {
                 ui.label(RichText::new(format!("식당·택시·호텔 같은 상황 대화 {}개", crate::data::SCENES.len())).font(font(14.0)).color(muted()));
                 ui.add_space(4.0);
                 if button3d(ui, "대화 고르기", vec2(ui.available_width(), 44.0), PRIMARY, true).clicked() {
-                    self.scene_picker = true;
+                    self.tab = Tab::Practice;
                 }
             });
             ui.add_space(12.0);
@@ -2283,10 +2173,6 @@ impl App {
                     ui.add_space(6.0);
                     let now = ui.input(|i| i.time);
                     for (group, items) in [
-                        (
-                            "귀 훈련 · 성조, 가격, 시간, 날짜를 알아들어요",
-                            &[("성조 듣기 훈련", LessonKind::ToneEar), ("가격 듣기 훈련", LessonKind::Prices), ("시간 듣기 훈련", LessonKind::Times), ("요일·날짜·전화번호 듣기", LessonKind::Dates)][..],
-                        ),
                         (
                             "글자와 소리",
                             &[
@@ -2822,8 +2708,9 @@ impl App {
 
     // ------------------------------------------------------------ mistake notebook tab
 
-    fn notebook_tab(&mut self, ui: &mut Ui, now: f64) {
+    fn practice_tab(&mut self, ui: &mut Ui, now: f64) {
         let mut start = false;
+        let mut pick: Option<LessonKind> = None;
         let mut remove: Option<usize> = None;
         let mut speak: Option<String> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -2835,23 +2722,23 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
                     let n = self.p.notebook.len();
-                    Self::page_header(
-                        ui,
-                        "오답 노트",
-                        &format!("틀린 문제 {}개 · 처음 시도에서 두 번 연달아 맞히면 노트에서 졸업해요", n),
-                    );
+                    Self::page_header(ui, "연습", "배운 것을 다지고, 귀와 입을 여는 연습이에요");
+                    if let Some(k) = self.practice_hub(ui, col_w) {
+                        pick = Some(k);
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                        paint_note(ui.painter(), r.center(), 22.0, RED);
+                        ui.label(RichText::new(format!("오답 노트 · {}개", n)).font(bold(17.0)));
+                    });
                     if n == 0 {
-                        card_frame().show(ui, |ui| {
-                            ui.set_width(col_w - 40.0);
-                            ui.vertical_centered(|ui| {
-                                let (r, _) = ui.allocate_exact_size(vec2(140.0, 120.0), Sense::hover());
-                                paint_mascot(ui.painter(), r.center(), 40.0, true);
-                                ui.label(RichText::new("틀린 문제가 하나도 없어요").font(bold(20.0)));
-                                ui.label(RichText::new("레슨에서 틀리거나 건너뛴 문제는 여기에 모여요.").font(font(14.0)).color(muted()));
-                            });
-                        });
+                        ui.label(RichText::new("레슨에서 틀리거나 건너뛴 문제가 여기에 모여요. 지금은 하나도 없어요.").font(font(14.0)).color(muted()));
+                        ui.add_space(30.0);
                         return;
                     }
+                    ui.label(RichText::new("처음 시도에서 두 번 연달아 맞히면 노트에서 졸업해요").font(font(14.0)).color(muted()));
+                    ui.add_space(6.0);
                     if button3d(ui, &format!("틀린 문제 다시 풀기 ({}개)", n.min(12)), vec2(col_w, 52.0), RED, true).clicked() {
                         start = true;
                     }
@@ -2937,6 +2824,124 @@ impl App {
         if start {
             self.start(LessonKind::Mistakes, now);
         }
+        if let Some(kind) = pick {
+            let locked = match kind {
+                LessonKind::Scene { n } => crate::data::SCENES[n].turns.iter().any(|t| self.paywall_locks((t.1).0)),
+                _ => false,
+            };
+            if locked {
+                self.show_paywall = true;
+            } else {
+                self.start(kind, now);
+            }
+        }
+    }
+
+    /// One tappable row in a practice card: a title, a short line, and a chevron.
+    fn practice_row(ui: &mut Ui, title: &str, sub: &str, first: bool) -> bool {
+        let w = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 58.0), Sense::click());
+        let p = ui.painter();
+        if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::same(10), hover());
+        }
+        if !first {
+            p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, border()));
+        }
+        p.text(Pos2::new(rect.left() + 4.0, rect.top() + 19.0), Align2::LEFT_CENTER, title, bold(16.0), fg());
+        p.text(Pos2::new(rect.left() + 4.0, rect.top() + 40.0), Align2::LEFT_CENTER, sub, font(13.0), muted());
+        let (cx, cy) = (rect.right() - 12.0, rect.center().y);
+        p.line_segment([Pos2::new(cx - 4.0, cy - 6.0), Pos2::new(cx + 2.0, cy)], Stroke::new(2.0, faint()));
+        p.line_segment([Pos2::new(cx + 2.0, cy), Pos2::new(cx - 4.0, cy + 6.0)], Stroke::new(2.0, faint()));
+        resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    }
+
+    /// The practice hub: review, listening drills, conversations, confusable words.
+    fn practice_hub(&mut self, ui: &mut Ui, col_w: f32) -> Option<LessonKind> {
+        let mut pick = None;
+        let section = |ui: &mut Ui, title: &str| {
+            ui.add_space(4.0);
+            ui.label(RichText::new(title).font(bold(17.0)));
+            ui.add_space(4.0);
+        };
+        let rows = |ui: &mut Ui, items: &[(LessonKind, &str, String)], pick: &mut Option<LessonKind>| {
+            card_frame().inner_margin(Margin::symmetric(14, 4)).show(ui, |ui| {
+                ui.set_width(col_w - 32.0);
+                for (k, (kind, title, sub)) in items.iter().enumerate() {
+                    if Self::practice_row(ui, title, sub, k == 0) {
+                        *pick = Some(*kind);
+                    }
+                }
+            });
+            ui.add_space(12.0);
+        };
+        // review
+        let (due_w, due_s) = (self.p.due_count(), self.p.due_sentences().len());
+        if self.p.words_learned() > 0 {
+            section(ui, "복습");
+            let sub = match (due_w, due_s) {
+                (0, 0) => "오늘 복습은 끝났어요 · 그래도 한 번 더".to_string(),
+                (a, 0) => format!("다시 볼 때가 된 단어 {}개", a),
+                (a, b) => format!("다시 볼 때가 된 단어 {}개 · 문장 {}개", a, b),
+            };
+            let mut items = vec![(LessonKind::Practice, "오늘의 복습", sub)];
+            let n = self.p.notebook.len();
+            if n > 0 {
+                items.push((LessonKind::Mistakes, "틀린 문제 다시 풀기", format!("오답 노트 {}개 · 맨 아래에서 하나씩 볼 수 있어요", n)));
+            }
+            rows(ui, &items, &mut pick);
+        }
+        // listening
+        section(ui, "듣기 훈련");
+        rows(
+            ui,
+            &[
+                (LessonKind::ToneEar, "성조 듣기", "ข้าว 밥과 ขาว 흰색처럼 성조로 구별해요".to_string()),
+                (LessonKind::Prices, "가격 듣기", "시장·택시에서 들리는 바트 가격".to_string()),
+                (LessonKind::Times, "시간 듣기", "บ่ายสองโมง, สองทุ่ม… 태국식 시간".to_string()),
+                (LessonKind::Dates, "요일·날짜·전화번호 듣기", "요일, 날짜, 숫자를 하나씩 부르는 전화번호".to_string()),
+            ],
+            &mut pick,
+        );
+        // conversations
+        section(ui, "대화");
+        let scenes = crate::data::SCENES;
+        let locks: Vec<bool> = (0..scenes.len()).map(|n| scenes[n].turns.iter().any(|t| self.paywall_locks((t.1).0))).collect();
+        card_frame().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            ui.set_width(col_w - 32.0);
+            if crate::data::dialogues_open(&self.p.done).len() >= 3 && Self::practice_row(ui, "짧은 대화", "상대의 말을 듣고 알맞은 대답 고르기", true) {
+                pick = Some(LessonKind::Dialogue);
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("상황별 대화 · 처음부터 끝까지, 내 차례마다 알맞은 말 고르기").font(font(13.0)).color(muted()));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                for n in (0..scenes.len()).filter(|&n| scenes[n].unit.is_none()) {
+                    if Self::scene_chip(ui, scenes[n].title, locks[n]) {
+                        pick = Some(LessonKind::Scene { n });
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            let by_unit: Vec<usize> = (0..scenes.len()).filter(|&n| scenes[n].unit.is_some()).collect();
+            egui::CollapsingHeader::new(RichText::new(format!("단원별 실전 대화 · {}개", by_unit.len())).font(bold(15.0))).id_salt("unit_scenes").show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    for &n in &by_unit {
+                        let label = format!("{}. {}", scenes[n].unit.unwrap_or(0) + 1, scenes[n].title);
+                        if Self::scene_chip(ui, &label, locks[n]) {
+                            pick = Some(LessonKind::Scene { n });
+                        }
+                    }
+                });
+            });
+        });
+        ui.add_space(12.0);
+        // confusables
+        section(ui, "헷갈리는 말");
+        rows(ui, &[(LessonKind::Confusables, "헷갈리는 말 퀴즈", "춥다 หนาว와 차갑다 เย็น처럼 상황 보고 고르기 · 설명은 단어장에".to_string())], &mut pick);
+        pick
     }
 
     // ------------------------------------------------------------ words tab

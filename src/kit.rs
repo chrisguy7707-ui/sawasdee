@@ -525,6 +525,24 @@ pub fn card_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(18))
 }
 
+/// Headphones (the practice tab).
+pub fn paint_headphones(p: &Painter, c: Pos2, s: f32, color: Color32) {
+    let r = s * 0.42;
+    let w = (s * 0.11).max(2.0);
+    let n = 16;
+    let pts: Vec<Pos2> = (0..=n)
+        .map(|i| {
+            let a = std::f32::consts::PI * (1.0 + i as f32 / n as f32);
+            Pos2::new(c.x + r * a.cos(), c.y + s * 0.08 + r * a.sin())
+        })
+        .collect();
+    p.add(egui::Shape::line(pts, Stroke::new(w, color)));
+    for side in [-1.0f32, 1.0] {
+        let cup = Rect::from_center_size(Pos2::new(c.x + side * (r - s * 0.04), c.y + s * 0.2), vec2(s * 0.24, s * 0.4));
+        p.rect_filled(cup, CornerRadius::same((s * 0.08) as u8), color);
+    }
+}
+
 /// A small notebook icon (the mistake notebook).
 pub fn paint_note(p: &Painter, c: Pos2, s: f32, color: Color32) {
     let page = Rect::from_center_size(c, vec2(s * 0.72, s * 0.88));
