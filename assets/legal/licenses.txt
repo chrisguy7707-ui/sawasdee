@@ -4,7 +4,7 @@
 
 
 글꼴 (앱에 포함)
-· Noto Sans KR — SIL Open Font License 1.1 (assets/fonts/OFL-NotoSansKR.txt)
+· Noto Sans KR — SIL Open Font License 1.1 (assets/fonts/OFL-NotoSansKR.txt) · 앱에는 쓰는 글자만 남긴 판을 넣었어요
 · Noto Sans Thai — SIL Open Font License 1.1 (assets/fonts/OFL-NotoSansThai.txt)
 · egui 기본 글꼴 — egui 라이선스에 따름
 
