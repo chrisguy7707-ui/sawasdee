@@ -444,6 +444,8 @@ pub struct App {
     /// Google Play build: the full unlock has been bought (asked from Play at every start)
     owned: bool,
     show_paywall: bool,
+    /// the conversation picker (scenes and short dialogues) is open
+    scene_picker: bool,
     /// the lesson just finished used this week's rest day (said on the summary)
     rest_used: bool,
     welcome_test_hint: bool,
@@ -570,6 +572,7 @@ impl App {
             confirm_exit: false,
             owned: false,
             show_paywall: false,
+            scene_picker: false,
             rest_used: false,
             welcome_test_hint: false,
             placement: None,
@@ -776,6 +779,12 @@ impl App {
                             run.pos = at.min(run.queue.len().saturating_sub(1));
                         }
                     }
+                }
+                "scenes" => {
+                    for u in 0..3 {
+                        app.p.done[u] = 5;
+                    }
+                    app.scene_picker = true;
                 }
                 "dialogue" => {
                     for u in 0..3 {
@@ -1023,6 +1032,82 @@ impl App {
     }
 
     /// The tip card of a unit: a few grammar and usage points, before the first lesson or from the banner.
+    /// Conversation practice picker: short dialogues, situation scenes, and one scene per unit.
+    fn scene_window(&mut self, ctx: &egui::Context, now: f64) {
+        if !self.scene_picker {
+            return;
+        }
+        let mut close = false;
+        let mut pick: Option<LessonKind> = None;
+        let scenes = crate::data::SCENES;
+        let locks: Vec<bool> = (0..scenes.len()).map(|n| scenes[n].turns.iter().any(|t| self.paywall_locks((t.1).0))).collect();
+        let dialogue_ok = crate::data::dialogues_open(&self.p.done).len() >= 3;
+        let rect = ctx.content_rect();
+        let list_h = (rect.height() - 260.0).clamp(200.0, 520.0);
+        egui::Window::new("scene_picker")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .fixed_size(vec2(rect.width().min(520.0) - 24.0, 0.0))
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new("대화 연습").font(bold(22.0)));
+                ui.label(RichText::new("상황을 처음부터 끝까지 따라가며, 내 차례마다 알맞은 말을 골라요").font(font(14.0)).color(muted()));
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
+                    if dialogue_ok {
+                        if outline_button(ui, "짧은 대화 · 배운 문장으로 한 번씩 주고받기", vec2(ui.available_width(), 44.0), PRIMARY).clicked() {
+                            pick = Some(LessonKind::Dialogue);
+                        }
+                        ui.add_space(10.0);
+                    }
+                    ui.label(RichText::new("상황별 대화").font(bold(16.0)));
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                        for n in (0..scenes.len()).filter(|&n| scenes[n].unit.is_none()) {
+                            if Self::scene_chip(ui, scenes[n].title, locks[n]) {
+                                pick = Some(LessonKind::Scene { n });
+                            }
+                        }
+                    });
+                    ui.add_space(12.0);
+                    let by_unit: Vec<usize> = (0..scenes.len()).filter(|&n| scenes[n].unit.is_some()).collect();
+                    ui.label(RichText::new(format!("단원별 실전 대화 · {}개", by_unit.len())).font(bold(16.0)));
+                    ui.label(RichText::new("단원 복습 레슨 끝에도 나와요").font(font(13.0)).color(muted()));
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                        for &n in &by_unit {
+                            let label = format!("{}. {}", scenes[n].unit.unwrap_or(0) + 1, scenes[n].title);
+                            if Self::scene_chip(ui, &label, locks[n]) {
+                                pick = Some(LessonKind::Scene { n });
+                            }
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                if outline_button(ui, "닫기", vec2(ui.available_width(), 46.0), fg()).clicked() {
+                    close = true;
+                }
+            });
+        if close {
+            self.scene_picker = false;
+        }
+        if let Some(kind) = pick {
+            if let LessonKind::Scene { n } = kind {
+                if locks[n] {
+                    self.scene_picker = false;
+                    self.show_paywall = true;
+                    return;
+                }
+            }
+            self.scene_picker = false;
+            self.start(kind, now);
+        }
+    }
+
     fn tip_window(&mut self, ctx: &egui::Context, now: f64) {
         let Some((u, then_start)) = self.tip_unit else { return };
         let mut close = false;
@@ -1344,6 +1429,7 @@ impl App {
     fn paint_toast(&mut self, ctx: &egui::Context, now: f64) {
         self.paywall_window(ctx, now);
         self.tip_window(ctx, now);
+        self.scene_window(ctx, now);
         self.placement_window(ctx);
         let Some((text, t0)) = self.toast.clone() else { return };
         let age = now - t0;
@@ -1497,6 +1583,36 @@ impl App {
             Some(1) => self.start(LessonKind::Practice, now),
             Some(2) => self.start(rec.0, now),
             _ => {}
+        }
+        // the wide layout has its own 대화 연습 card in the side panel
+        if ui.ctx().content_rect().width() > 1050.0 && !self.force_narrow {
+            ui.add_space(4.0);
+            return;
+        }
+        ui.add_space(10.0);
+        let mut open = false;
+        card_frame().inner_margin(Margin::symmetric(14, 4)).show(ui, |ui| {
+            ui.set_width(w - 32.0);
+            let sub = format!("식당·택시·호텔 같은 상황 대화 {}개", crate::data::SCENES.len());
+            let r = ui.horizontal(|ui| {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+                let p = ui.painter();
+                if resp.hovered() {
+                    p.rect_filled(rect, CornerRadius::same(10), hover());
+                }
+                p.text(Pos2::new(rect.left() + 2.0, rect.top() + 18.0), Align2::LEFT_CENTER, "대화 연습", bold(16.0), fg());
+                p.text(Pos2::new(rect.left() + 2.0, rect.top() + 39.0), Align2::LEFT_CENTER, &sub, font(13.0), muted());
+                let (cx, cy) = (rect.right() - 12.0, rect.center().y);
+                p.line_segment([Pos2::new(cx - 4.0, cy - 6.0), Pos2::new(cx + 2.0, cy)], Stroke::new(2.0, faint()));
+                p.line_segment([Pos2::new(cx + 2.0, cy), Pos2::new(cx - 4.0, cy + 6.0)], Stroke::new(2.0, faint()));
+                resp
+            });
+            if r.inner.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                open = true;
+            }
+        });
+        if open {
+            self.scene_picker = true;
         }
         ui.add_space(4.0);
     }
@@ -1825,15 +1941,15 @@ impl App {
             });
             ui.add_space(12.0);
         }
-        // short conversations
-        if crate::data::dialogues_open(&self.p.done).len() >= 3 {
+        // conversation practice: scenes and short dialogues
+        {
             card_frame().show(ui, |ui| {
                 ui.set_width(w - 40.0);
                 ui.label(RichText::new("대화 연습").font(bold(17.0)));
-                ui.label(RichText::new("상대의 말을 듣고 알맞은 대답을 골라 보세요.").font(font(14.0)).color(muted()));
+                ui.label(RichText::new(format!("식당·택시·호텔 같은 상황 대화 {}개", crate::data::SCENES.len())).font(font(14.0)).color(muted()));
                 ui.add_space(4.0);
-                if button3d(ui, "대화 시작하기", vec2(ui.available_width(), 44.0), PRIMARY, true).clicked() {
-                    self.start(LessonKind::Dialogue, now);
+                if button3d(ui, "대화 고르기", vec2(ui.available_width(), 44.0), PRIMARY, true).clicked() {
+                    self.scene_picker = true;
                 }
             });
             ui.add_space(12.0);
@@ -2838,7 +2954,7 @@ impl App {
                     let total: usize = UNITS.iter().map(|u| u.words.len()).sum();
                     let sub = match self.words_mode {
                         0 => format!("배운 단어 {} / {}개 · 레슨을 끝내면 단어가 열려요", learned, total),
-                        1 => "상황별 문장을 눌러 들어 보세요. 아직 배우지 않은 단원도 볼 수 있어요".to_string(),
+                        1 => "단원별 문장을 눌러 들어 보세요. 아직 배우지 않은 단원도 볼 수 있어요".to_string(),
                         _ => "한국어로는 같아 보여도 태국어로는 다르게 쓰는 말이에요".to_string(),
                     };
                     Self::page_header(ui, "단어장", &sub);
@@ -2857,7 +2973,7 @@ impl App {
                     if self.words_mode == 2 {
                         self.confusables(ui, col_w, now);
                     } else if self.words_mode == 1 {
-                        self.phrasebook(ui, col_w, now);
+                        self.phrasebook(ui, col_w);
                     } else {
                         self.word_list(ui, col_w, now);
                     }
@@ -3110,49 +3226,8 @@ impl App {
     }
 
     /// Travel phrasebook: every unit's sentences, grouped by situation, to look up and play.
-    fn phrasebook(&mut self, ui: &mut Ui, col_w: f32, now: f64) {
+    fn phrasebook(&mut self, ui: &mut Ui, col_w: f32) {
         let female = self.p.female();
-        // conversation scenes: practise a whole situation turn by turn
-        ui.label(RichText::new("대화 장면 연습").font(bold(17.0)));
-        ui.label(RichText::new("식당·택시·호텔 같은 상황을 처음부터 끝까지, 내 차례마다 알맞은 말을 골라요").font(font(14.0)).color(muted()));
-        ui.add_space(6.0);
-        let mut pick: Option<usize> = None;
-        let locked_of = |app: &Self, n: usize| crate::data::SCENES[n].turns.iter().any(|t| app.paywall_locks((t.1).0));
-        // situations first, then one per unit (folded, there are many)
-        let general: Vec<usize> = (0..crate::data::SCENES.len()).filter(|&n| crate::data::SCENES[n].unit.is_none()).collect();
-        let by_unit: Vec<usize> = (0..crate::data::SCENES.len()).filter(|&n| crate::data::SCENES[n].unit.is_some()).collect();
-        let locks: Vec<bool> = (0..crate::data::SCENES.len()).map(|n| locked_of(self, n)).collect();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for &n in &general {
-                if Self::scene_chip(ui, crate::data::SCENES[n].title, locks[n]) {
-                    pick = Some(n);
-                }
-            }
-        });
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new(RichText::new(format!("단원별 실전 대화 · {}개", by_unit.len())).font(bold(15.0))).id_salt("unit_scenes").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                for &n in &by_unit {
-                    let sc = &crate::data::SCENES[n];
-                    let label = format!("{}. {}", sc.unit.unwrap_or(0) + 1, sc.title);
-                    if Self::scene_chip(ui, &label, locks[n]) {
-                        pick = Some(n);
-                    }
-                }
-            });
-        });
-        if let Some(n) = pick {
-            if locks[n] {
-                self.show_paywall = true;
-            } else {
-                self.start(LessonKind::Scene { n }, now);
-            }
-        }
-        ui.add_space(16.0);
-        ui.label(RichText::new("상황별 문장").font(bold(17.0)));
-        ui.add_space(4.0);
         for (u, unit) in UNITS.iter().enumerate() {
             let locked = self.paywall_locks(u);
             let head = format!("{} · 문장 {}", unit.title, unit.sentences.len());
