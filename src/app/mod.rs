@@ -508,7 +508,7 @@ impl App {
                         }
                     }
                 }
-                "scenes" => {
+                "scenes" | "practice" => {
                     for u in 0..3 {
                         app.p.done[u] = 5;
                     }
