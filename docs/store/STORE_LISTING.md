@@ -111,6 +111,6 @@
 6. **설정 → 라이선스 테스트**: 결제 시험용 계정 추가.
 
 ## 지원·마케팅 정보 (채울 것)
-- 지원 이메일: [   ] · 지원 웹 주소: [   ] · 개인정보 처리방침 웹 주소: [   ]
+- 지원 이메일: sirchris7707@gmail.com · 지원 웹 주소: https://chrisguy7707-ui.github.io/sawasdee/ · 개인정보 처리방침 웹 주소: https://chrisguy7707-ui.github.io/sawasdee/privacy/ (GitHub Pages, `gh-pages` 가지에 `site/`를 올림. 방침을 고치면 `python3 tools/make_privacy_page.py` 후 다시 올린다)
 - 저작권 표기: © [연도] [이름]
 - 그래픽 이미지(1024×500): [ 만들어야 함 ]
