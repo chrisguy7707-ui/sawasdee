@@ -145,8 +145,12 @@ impl App {
         if !first {
             p.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, border()));
         }
-        p.text(Pos2::new(rect.left() + 4.0, rect.top() + 19.0), Align2::LEFT_CENTER, title, bold(16.0), fg());
-        p.text(Pos2::new(rect.left() + 4.0, rect.top() + 40.0), Align2::LEFT_CENTER, sub, font(13.0), muted());
+        // keep both lines clear of the arrow on narrow screens (or with the phone's large text setting)
+        let text_w = w - 30.0;
+        let g = fit_text(p, title, 16.0, 13.0, fg(), text_w);
+        p.galley(Pos2::new(rect.left() + 4.0, rect.top() + 19.0 - g.size().y / 2.0), g, fg());
+        let g = fit_plain(p, sub, 13.0, 10.0, muted(), text_w);
+        p.galley(Pos2::new(rect.left() + 4.0, rect.top() + 40.0 - g.size().y / 2.0), g, muted());
         let (cx, cy) = (rect.right() - 12.0, rect.center().y);
         p.line_segment([Pos2::new(cx - 4.0, cy - 6.0), Pos2::new(cx + 2.0, cy)], Stroke::new(2.0, faint()));
         p.line_segment([Pos2::new(cx + 2.0, cy), Pos2::new(cx - 4.0, cy + 6.0)], Stroke::new(2.0, faint()));
@@ -184,7 +188,7 @@ impl App {
             let mut items = vec![(LessonKind::Practice, "오늘의 복습", sub)];
             let n = self.p.notebook.len();
             if n > 0 {
-                items.push((LessonKind::Mistakes, "틀린 문제 다시 풀기", format!("오답 노트 {}개 · 맨 아래에서 하나씩 볼 수 있어요", n)));
+                items.push((LessonKind::Mistakes, "틀린 문제 다시 풀기", format!("오답 노트 {}개 · 목록은 맨 아래", n)));
             }
             rows(ui, &items, &mut pick);
         }

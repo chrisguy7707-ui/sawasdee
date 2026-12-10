@@ -276,8 +276,11 @@ impl App {
                                         p.text(ic, Align2::CENTER_CENTER, "ก", bold(28.0), *c);
                                     }
                                 }
-                                p.text(Pos2::new(r.left() + 64.0, r.center().y - 11.0), Align2::LEFT_CENTER, value, bold(20.0), fg());
-                                p.text(Pos2::new(r.left() + 64.0, r.center().y + 14.0), Align2::LEFT_CENTER, *label, font(14.0), muted());
+                                let text_w = r.right() - r.left() - 64.0 - 8.0;
+                                let g = fit_text(p, value, 20.0, 14.0, fg(), text_w);
+                                p.galley(Pos2::new(r.left() + 64.0, r.center().y - 11.0 - g.size().y / 2.0), g, fg());
+                                let g = fit_plain(p, label, 14.0, 10.0, muted(), text_w);
+                                p.galley(Pos2::new(r.left() + 64.0, r.center().y + 14.0 - g.size().y / 2.0), g, muted());
                             }
                         });
                         ui.add_space(4.0);

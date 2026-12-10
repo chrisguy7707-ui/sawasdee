@@ -207,6 +207,18 @@ pub fn fit_text(p: &Painter, text: &str, size: f32, min: f32, color: Color32, wi
     }
 }
 
+/// Like [`fit_text`] for regular (not bold) text.
+pub fn fit_plain(p: &Painter, text: &str, size: f32, min: f32, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut s = size;
+    loop {
+        let g = p.layout_no_wrap(text.to_string(), font(s), color);
+        if g.size().x <= width || s <= min {
+            return if g.size().x <= width { g } else { p.layout(text.to_string(), font(s), color, width) };
+        }
+        s -= 1.0;
+    }
+}
+
 /// A big answer card used by choice exercises.
 pub fn choice_card(ui: &mut Ui, number: usize, card: &Card, size: Vec2, look: Look, interactive: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, if interactive { Sense::click() } else { Sense::hover() });
@@ -226,8 +238,16 @@ pub fn choice_card(ui: &mut Ui, number: usize, card: &Card, size: Vec2, look: Lo
         if card.sub.is_empty() {
             p.text(Pos2::new(x, face.center().y), Align2::LEFT_CENTER, &card.main, bold(28.0), text_c);
         } else {
-            p.text(Pos2::new(x, face.center().y - 9.0), Align2::LEFT_CENTER, &card.main, bold(22.0), text_c);
-            paint_pron(p, Pos2::new(x, face.center().y + 17.0), false, &card.sub, &card.tones, 14.0);
+            // long sentences shrink to stay inside the card (narrow phones, large text setting)
+            let room = (face.right() - x - 10.0).max(40.0);
+            let g = p.layout_no_wrap(card.main.clone(), bold(22.0), text_c);
+            let s = if g.size().x > room { (22.0 * room / g.size().x).floor().max(16.0) } else { 22.0 };
+            p.text(Pos2::new(x, face.center().y - 9.0), Align2::LEFT_CENTER, &card.main, bold(s), text_c);
+            let mut ps = 14.0;
+            while ps > 10.0 && pron_width(p, &card.sub, &card.tones, ps) > room {
+                ps -= 1.0;
+            }
+            paint_pron(p, Pos2::new(x, face.center().y + 17.0), false, &card.sub, &card.tones, ps);
         }
     } else if card.sub.is_empty() {
         // long Korean text wraps inside the card instead of running out of it
@@ -264,6 +284,12 @@ fn pron_line(pron: &str, tones: &str) -> String {
     } else {
         format!("{pron} {tones}")
     }
+}
+
+/// The width [`paint_pron`] needs.
+pub fn pron_width(p: &Painter, pron: &str, tones: &str, size: f32) -> f32 {
+    let gap = if tones.is_empty() { 0.0 } else { size * 0.35 };
+    p.layout_no_wrap(pron.to_string(), font(size), muted()).size().x + gap + p.layout_no_wrap(tones.to_string(), bold(size), TONE).size().x
 }
 
 /// Hangul pronunciation in grey followed by the tone arrows in orange.
