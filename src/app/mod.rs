@@ -940,9 +940,9 @@ impl eframe::App for App {
             let t = ui.input(|i| i.time);
             if t - self.scale_polled > 1.5 {
                 self.scale_polled = t;
-                // never make the picture so large that the screen is narrower than ~300 dp (the card layouts stay clean down to there)
+                // never make the picture so large that the screen is narrower than ~275 dp (the card layouts stay clean down to there)
                 let width_now = ui.ctx().content_rect().width() * ui.ctx().zoom_factor();
-                let cap = (width_now / 300.0).clamp(1.0, 1.4);
+                let cap = (width_now / 275.0).clamp(1.0, 1.5);
                 let want = notify::font_scale().clamp(1.0, cap);
                 if (want - self.zoom).abs() > 0.01 && self.shot.is_none() {
                     self.zoom = want;

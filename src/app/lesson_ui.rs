@@ -460,7 +460,8 @@ impl App {
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
                     ui.add_space(20.0);
-                    let r = outline_button(ui, "천천히 듣기", vec2(140.0, 44.0), PRIMARY);
+                    let bw = ui.available_width().clamp(96.0, 140.0);
+                    let r = outline_button(ui, "천천히 듣기", vec2(bw, 44.0), PRIMARY);
                     if r.clicked() {
                         if let Some(t) = &ex.speak {
                             self.audio.speak(t, true);

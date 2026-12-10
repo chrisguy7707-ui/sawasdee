@@ -132,7 +132,8 @@ pub fn button3d(ui: &mut Ui, text: &str, size: Vec2, fill: Color32, enabled: boo
         soft_shadow(p, face, r, 0.7);
     }
     p.rect_filled(face, r, face_c);
-    p.text(face.center(), Align2::CENTER_CENTER, text, bold(15.0), text_c);
+    let g = fit_text(p, text, 15.0, 11.0, text_c, size.x - 12.0);
+    p.galley(face.center() - g.size() / 2.0, g, text_c);
     if enabled {
         resp.on_hover_cursor(CursorIcon::PointingHand)
     } else {
@@ -151,7 +152,8 @@ pub fn outline_button(ui: &mut Ui, text: &str, size: Vec2, text_color: Color32) 
     let face = if pressed { body.translate(vec2(0.0, 2.0)) } else { body };
     p.rect_filled(face, r, if resp.hovered() { hover() } else { surface() });
     p.rect_stroke(face, r, Stroke::new(1.2, border()), StrokeKind::Inside);
-    p.text(face.center(), Align2::CENTER_CENTER, text, bold(15.0), text_color);
+    let g = fit_text(p, text, 15.0, 11.0, text_color, size.x - 12.0);
+    p.galley(face.center() - g.size() / 2.0, g, text_color);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 

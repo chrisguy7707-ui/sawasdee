@@ -55,7 +55,9 @@ impl App {
                 p.text(banner.left_top() + vec2(22.0, if col_w < 420.0 { 10.0 } else { 18.0 }), Align2::LEFT_TOP, format!("단원 {} · {}", u + 1, crate::data::level_name(u)), bold(14.0), Color32::from_white_alpha(225));
                 p.text(banner.left_top() + vec2(22.0, if col_w < 420.0 { 32.0 } else { 38.0 }), Align2::LEFT_TOP, unit.title, bold(if col_w < 420.0 { 21.0 } else { 23.0 }), WHITE);
                 if col_w < 420.0 {
-                    p.text(banner.left_top() + vec2(22.0, 62.0), Align2::LEFT_TOP, unit.desc, font(12.0), Color32::from_white_alpha(235));
+                    let tip_w = if !crate::tips::of(u).is_empty() && !paid_locked { p.layout_no_wrap("요점 보기 ›".into(), bold(12.0), WHITE).size().x + 10.0 } else { 0.0 };
+                    let g = fit_plain(p, unit.desc, 12.0, 10.0, Color32::from_white_alpha(235), banner.width() - 44.0 - tip_w);
+                    p.galley(banner.left_top() + vec2(22.0, 62.0), g, Color32::from_white_alpha(235));
                 } else {
                     p.text(banner.right_center() + vec2(-22.0, 0.0), Align2::RIGHT_CENTER, unit.desc, font(14.0), Color32::from_white_alpha(235));
                 }

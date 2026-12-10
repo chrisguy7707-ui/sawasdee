@@ -267,20 +267,22 @@ impl App {
                                 let p = ui.painter();
                                 p.rect_filled(r, CornerRadius::same(14), surface());
                                 p.rect_stroke(r, CornerRadius::same(14), Stroke::new(2.0, border()), StrokeKind::Inside);
-                                let ic = Pos2::new(r.left() + 34.0, r.center().y);
+                                let tight = cw < 140.0;
+                                let (ic_x, tx, is) = if tight { (24.0, 46.0, 0.8) } else { (34.0, 64.0, 1.0) };
+                                let ic = Pos2::new(r.left() + ic_x, r.center().y);
                                 match icon {
-                                    0 => paint_flame(p, ic, 30.0, *c),
-                                    1 => paint_bolt(p, ic, 30.0, *c),
-                                    2 => paint_check(p, ic, 26.0, *c, 6.0),
+                                    0 => paint_flame(p, ic, 30.0 * is, *c),
+                                    1 => paint_bolt(p, ic, 30.0 * is, *c),
+                                    2 => paint_check(p, ic, 26.0 * is, *c, 6.0 * is),
                                     _ => {
-                                        p.text(ic, Align2::CENTER_CENTER, "ก", bold(28.0), *c);
+                                        p.text(ic, Align2::CENTER_CENTER, "ก", bold(28.0 * is), *c);
                                     }
                                 }
-                                let text_w = r.right() - r.left() - 64.0 - 8.0;
+                                let text_w = r.right() - r.left() - tx - 8.0;
                                 let g = fit_text(p, value, 20.0, 14.0, fg(), text_w);
-                                p.galley(Pos2::new(r.left() + 64.0, r.center().y - 11.0 - g.size().y / 2.0), g, fg());
+                                p.galley(Pos2::new(r.left() + tx, r.center().y - 11.0 - g.size().y / 2.0), g, fg());
                                 let g = fit_plain(p, label, 14.0, 10.0, muted(), text_w);
-                                p.galley(Pos2::new(r.left() + 64.0, r.center().y + 14.0 - g.size().y / 2.0), g, muted());
+                                p.galley(Pos2::new(r.left() + tx, r.center().y + 14.0 - g.size().y / 2.0), g, muted());
                             }
                         });
                         ui.add_space(4.0);
