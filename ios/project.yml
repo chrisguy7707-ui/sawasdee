@@ -25,6 +25,8 @@ targets:
       properties:
         CFBundleDisplayName: 사왓디
         CFBundleName: Sawasdee
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true

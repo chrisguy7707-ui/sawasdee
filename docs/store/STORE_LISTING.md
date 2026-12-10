@@ -105,7 +105,7 @@
 ## 플레이 콘솔 입력 순서 (본인 확인이 끝난 뒤)
 1. **앱 만들기**: 앱 이름 위의 이름, 기본 언어 한국어, 앱(게임 아님), 유료 여부는 **무료**(인앱 구매로 수익) 선택.
 2. **앱 콘텐츠**: 개인정보처리방침 URL(`docs/store/PRIVACY_POLICY.md`를 웹에 올린 주소), 광고 없음, 앱 액세스(로그인 없음, 모든 기능 접근 가능 — 결제 잠금은 심사용 라이선스 테스트 계정 안내), 콘텐츠 등급(위 설문 답), 타겟층(만 13세 이상 권장: 결제가 있어 어린이 대상으로 고르지 않음), 데이터 보안(위 표).
-3. **스토어 등록정보**: 짧은 설명·긴 설명(위), 앱 아이콘 512×512, 그래픽 이미지 1024×500(만들어야 함), 휴대폰 스크린샷 6장(`screenshots/android/`).
+3. **스토어 등록정보**: 짧은 설명·긴 설명(위), 앱 아이콘 512×512, 그래픽 이미지 1024×500(`feature-graphic.jpg`), 휴대폰 스크린샷 6장(`screenshots/android/`).
 4. **수익 창출 → 인앱 상품**: 결제 프로필 등록 후 제품 ID `full_unlock`, 가격 설정(`docs/store/BILLING.md`).
 5. **테스트 → 비공개 테스트**: `sh tools/build_android.sh play`로 만든 `target/release/apk/Sawasdee-play.aab` 업로드, 테스터 12명 이상 이메일 등록, 14일 진행(`docs/BETA.md`).
 6. **설정 → 라이선스 테스트**: 결제 시험용 계정 추가.
@@ -113,4 +113,4 @@
 ## 지원·마케팅 정보 (채울 것)
 - 지원 이메일: sirchris7707@gmail.com · 지원 웹 주소: https://chrisguy7707-ui.github.io/sawasdee/ · 개인정보 처리방침 웹 주소: https://chrisguy7707-ui.github.io/sawasdee/privacy/ (GitHub Pages, `gh-pages` 가지에 `site/`를 올림. 방침을 고치면 `python3 tools/make_privacy_page.py` 후 다시 올린다)
 - 저작권 표기: © [연도] [이름]
-- 그래픽 이미지(1024×500): [ 만들어야 함 ]
+- 그래픽 이미지(1024×500): `docs/store/feature-graphic.jpg` (다시 만들기: `sh tools/make_feature_graphic.sh`, 디자인은 `tools/feature_graphic/index.html`)

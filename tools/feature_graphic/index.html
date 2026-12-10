@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<!-- Google Play feature graphic, 1024x500. Rendered by tools/make_feature_graphic.sh -->
+<style>
+@font-face { font-family: KR; src: url(../../assets/fonts/NotoSansKR-Bold.otf); font-weight: 700; }
+@font-face { font-family: KR; src: url(../../assets/fonts/NotoSansKR-Regular.otf); font-weight: 400; }
+@font-face { font-family: TH; src: url(../../assets/fonts/NotoSansThai-Variable.ttf); font-weight: 100 900; }
+* { margin: 0; box-sizing: border-box; }
+html, body { width: 1024px; height: 500px; overflow: hidden; }
+body { background: #FDC93B; font-family: KR, TH, sans-serif; color: #231E5C; position: relative; }
+.glow { position: absolute; border-radius: 50%; }
+.g1 { width: 620px; height: 620px; right: -150px; top: -70px; background: #FFD95E; }
+.g2 { width: 300px; height: 300px; right: 300px; bottom: -210px; background: #F6BC24; }
+.left { position: absolute; left: 64px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; }
+.brand { display: flex; align-items: center; gap: 26px; }
+.brand img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 0 0 4px #fff, 0 10px 24px rgba(60, 40, 0, .22); }
+h1 { font-size: 84px; font-weight: 700; letter-spacing: -2px; line-height: 1; }
+.thai { margin-top: 14px; font-family: TH, KR; font-size: 30px; font-weight: 600; display: flex; align-items: baseline; gap: 12px; }
+.thai .pr { font-family: KR; font-size: 22px; font-weight: 400; color: #4B4685; }
+.thai .tone { font-family: KR; font-size: 24px; font-weight: 700; color: #E0661F; letter-spacing: 1px; }
+.tag { margin-top: 22px; font-size: 31px; font-weight: 700; line-height: 1.32; letter-spacing: -0.5px; }
+.chips { margin-top: 24px; display: flex; gap: 10px; }
+.chips span { background: #231E5C; color: #fff; font-size: 18px; font-weight: 700; padding: 8px 16px; border-radius: 999px; }
+.phone { position: absolute; width: 236px; border-radius: 34px; background: #231E5C; padding: 9px; box-shadow: 0 24px 50px rgba(60, 40, 0, .28); }
+.phone img { display: block; width: 100%; border-radius: 26px; }
+.p1 { right: 236px; top: 74px; transform: rotate(-5deg); }
+.p2 { right: 34px; top: 36px; transform: rotate(4deg); }
+</style></head>
+<body>
+<div class="glow g1"></div><div class="glow g2"></div>
+<div class="left">
+  <div class="brand"><img src="../../assets/icon/icon-1024.png" alt=""><h1>사왓디</h1></div>
+  <div class="thai">สวัสดี <span class="pr">싸왓디</span><span class="tone">↓↓→</span></div>
+  <div class="tag">한글 발음과 성조 화살표로<br>쉽게 배우는 태국어</div>
+  <div class="chips"><span>35단원</span><span>문장 700개</span><span>듣기 훈련</span></div>
+</div>
+<div class="phone p1"><img src="shot-lesson.png" alt=""></div>
+<div class="phone p2"><img src="shot-learn.png" alt=""></div>
+</body></html>
