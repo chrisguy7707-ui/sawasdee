@@ -1692,6 +1692,76 @@ fn baht_ko(n: u32) -> String {
     format!("{out}바트")
 }
 
+/// Review export of what the drills and conversations say (`--dump-extra`): one tab-separated
+/// line per item: sheet, group, number, Thai (male), Thai (female), Hangul, tones, Korean, note.
+pub fn dump_extra() -> String {
+    use crate::data::{Cue, DIALOGUES, MONTH_DAYS, PHONES, PRICES, SCENES, TIMES, WEEKDAYS};
+    let mut out = String::new();
+    let mut line = |cols: [&str; 9]| {
+        out.push_str(&cols.join("\t"));
+        out.push('\n');
+    };
+    for (k, &n) in PRICES.iter().enumerate() {
+        let (th, pr, tn) = thai_price(n);
+        line(["숫자·시간", "가격", &(k + 1).to_string(), &th, "", &pr, &tn, &baht_ko(n), ""]);
+    }
+    for (k, (toks, ko, note)) in TIMES.iter().enumerate() {
+        let (th, pr, tn) = spoken(toks);
+        line(["숫자·시간", "시간", &(k + 1).to_string(), &th, "", &pr, &tn, ko, note]);
+    }
+    for k in 0..WEEKDAYS.len() {
+        let (th, pr, tn) = thai_weekday(k);
+        line(["숫자·시간", "요일", &(k + 1).to_string(), &th, "", &pr, &tn, WEEKDAYS[k].1, ""]);
+    }
+    for (k, &d) in MONTH_DAYS.iter().enumerate() {
+        let (th, pr, tn) = thai_month_day(d);
+        line(["숫자·시간", "날짜", &(k + 1).to_string(), &th, "", &pr, &tn, &format!("{d}일"), ""]);
+    }
+    for (k, num) in PHONES.iter().enumerate() {
+        let (th, pr, tn) = thai_phone(num);
+        line(["숫자·시간", "전화번호(숫자 하나씩)", &(k + 1).to_string(), &th, "", &pr, &tn, &phone_ko(num), "가짜 번호"]);
+    }
+    let sent = |u: usize, i: usize| {
+        let s = &UNITS[u].sentences[i];
+        (sentence_thai(s, false), sentence_thai(s, true), sentence_pron(s, false), s.korean(), format!("단원 {} 문장 {}", u + 1, i + 1))
+    };
+    for sc in SCENES {
+        let group = match sc.unit {
+            Some(u) => format!("단원 {} · {}", u + 1, sc.title),
+            None => format!("상황 · {}", sc.title),
+        };
+        for (t, (cue, (u, i))) in sc.turns.iter().enumerate() {
+            let situation = match cue {
+                Cue::Say(ko) => format!("(상황) {ko}"),
+                Cue::Hear(hu, hi) => {
+                    let (m, _, _, ko, _) = sent(*hu, *hi);
+                    format!("(상대가 하는 말) {m} · {ko}")
+                }
+            };
+            let (m, f, pr, ko, src) = sent(*u, *i);
+            let f = if f == m { String::new() } else { f };
+            line(["대화 장면", &group, &(t + 1).to_string(), &m, &f, &pr, &situation, &ko, &src]);
+        }
+    }
+    for (k, &(au, ai, ru, ri)) in DIALOGUES.iter().enumerate() {
+        let (am, _, _, ako, _) = sent(au, ai);
+        let (m, f, pr, ko, src) = sent(ru, ri);
+        let f = if f == m { String::new() } else { f };
+        line(["대화 장면", "짧은 대화(묻고 답하기)", &(k + 1).to_string(), &m, &f, &pr, &format!("(묻는 말) {am} · {ako}"), &ko, &src]);
+    }
+    for (u, unit) in UNITS.iter().enumerate() {
+        for (k, tip) in crate::tips::of(u).iter().enumerate() {
+            line(["단원 요점", &format!("단원 {} · {}", u + 1, unit.title), &(k + 1).to_string(), "", "", "", "", tip, ""]);
+        }
+    }
+    for (title, words) in crate::data::CONFUSABLES {
+        for (k, (th, when, ex)) in words.iter().enumerate() {
+            line(["헷갈리는 말", title, &(k + 1).to_string(), th, "", "", ex, when, ""]);
+        }
+    }
+    out
+}
+
 /// Checks that every lesson can be answered. Used by `--selftest`.
 pub fn selftest(check_audio: bool) -> Result<String, String> {
     for (title, words) in crate::data::CONFUSABLES {

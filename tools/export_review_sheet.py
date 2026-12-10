@@ -57,6 +57,27 @@ def speech_id(text):
     return h
 
 
+def audio_plan(rows):
+    """[(Thai text, clip path, file name in the zip)] in table order, one per distinct text with a clip."""
+    clips = {}
+    if os.path.isdir(WORK):
+        for name in os.listdir(WORK):
+            if name.endswith(".mp3"):
+                clips[name.split("-")[0]] = os.path.join(WORK, name)
+    plan, seen = [], set()
+    for r in rows:
+        for text in sorted({r[3], r[4] if len(r) > 4 else ""}):
+            text = text.strip()
+            if not text or text in seen:
+                continue
+            src = clips.get(f"{speech_id(text):016x}")
+            if src:
+                seen.add(text)
+                safe = text.replace("/", "_")[:40]
+                plan.append((text, src, f"{len(plan) + 1:04d}_{safe}.mp3"))
+    return plan
+
+
 def main():
     if not os.path.exists(BIN):
         sys.exit("Run `cargo build` first.")
@@ -76,26 +97,13 @@ def main():
     if not os.path.isdir(WORK):
         print("audio_work/ not found: skipping audio samples")
         return
-    clips = {}
-    for name in os.listdir(WORK):
-        if name.endswith(".mp3"):
-            clips[name.split("-")[0]] = os.path.join(WORK, name)
     audio_dir = os.path.join(OUT, "audio")
     shutil.rmtree(audio_dir, ignore_errors=True)
     os.makedirs(audio_dir)
-    n = 0
-    seen = set()
-    for r in rows:
-        for text in {r[3], r[4] if len(r) > 4 else ""}:
-            text = text.strip()
-            if not text or text in seen:
-                continue
-            src = clips.get(f"{speech_id(text):016x}")
-            if src:
-                seen.add(text)
-                n += 1
-                safe = text.replace("/", "_")[:40]
-                shutil.copyfile(src, os.path.join(audio_dir, f"{n:04d}_{safe}.mp3"))
+    plan = audio_plan(rows)
+    for _text, src, name in plan:
+        shutil.copyfile(src, os.path.join(audio_dir, name))
+    n = len(plan)
     zpath = os.path.join(OUT, "sawasdee-review-audio.zip")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
         for name in sorted(os.listdir(audio_dir)):
@@ -103,4 +111,5 @@ def main():
     print(f"{n} audio clips -> docs/review/audio/ and sawasdee-review-audio.zip ({os.path.getsize(zpath) / 1e6:.1f} MB)")
 
 
-main()
+if __name__ == "__main__":
+    main()
